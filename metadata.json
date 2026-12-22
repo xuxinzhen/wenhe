@@ -1,0 +1,6 @@
+{
+  "name": "稳核 Plank",
+  "description": "专注暗黑风平板支撑训练指导应用，提供自由与目标倒计时、分级训练计划、30天每日打卡挑战、中文语音姿势提醒、呼吸节奏引导与标准动作纠错。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

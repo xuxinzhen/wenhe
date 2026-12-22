@@ -1,0 +1,14 @@
+{
+  "appId": "com.wenhe.plank",
+  "appName": "稳核Plank",
+  "webDir": "dist",
+  "backgroundColor": "#0B0D10",
+  "android": {
+    "backgroundColor": "#0B0D10",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

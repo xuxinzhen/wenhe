@@ -1,0 +1,1345 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  FastForward,
+  Mic,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+  Wind,
+  X,
+} from 'lucide-react';
+import type { GuidanceSettings, PerceivedEffort } from '../types';
+import {
+  PLANK_IMAGES,
+  formatClock,
+  formatDurationShort,
+} from '../data/plankData';
+import {
+  DEFAULT_VOICE_PACK_ID,
+  VOICE_SCRIPT_MAP,
+  type VoiceCueId,
+} from '../data/voicePacks';
+import pushupFullImg from '../assets/images/posture_pushup_full.jpg';
+import wallCrunchFullImg from '../assets/images/posture_wall_crunch_full.jpg';
+import { audioCoach } from '../utils/audioCoach';
+import { voicePackPlayer } from '../utils/voicePackPlayer';
+
+export interface HomeGuidedConfig {
+  pushupSets: number;
+  pushupReps: number;
+  crunchSets: number;
+  crunchReps: number;
+  plankTargetSec: number;
+  plankChallengeDay?: number;
+  plankIsRestDay?: boolean;
+}
+
+export interface HomeGuidedWorkoutResult {
+  pushupSetReps: number[];
+  crunchSetReps: number[];
+  plankDurationSec: number;
+  plankTargetSec: number;
+  plankChallengeDay?: number;
+  effort: PerceivedEffort;
+}
+
+interface GuidedStep {
+  id: string;
+  kind: 'reps' | 'plank';
+  exerciseId: 'pushup' | 'wall-crunch' | 'plank';
+  name: string;
+  setIndex: number;
+  totalSets: number;
+  targetCount: number; // reps or seconds
+  repCycleMs: number;
+  restAfterSec: number;
+  photo: string;
+  downLabel: string;
+  upLabel: string;
+  cue: string;
+}
+
+type RunnerPhase = 'prep' | 'active' | 'rest' | 'summary';
+type PaceMode = 'slow' | 'normal' | 'fast';
+
+const PACE_MULTIPLIER: Record<PaceMode, number> = {
+  slow: 1.25,
+  normal: 1.0,
+  fast: 0.85,
+};
+
+const PACE_LABEL: Record<PaceMode, string> = {
+  slow: '慢速精控',
+  normal: '标准节奏',
+  fast: '稍快节奏',
+};
+
+function getStepStartCue(step: GuidedStep): VoiceCueId {
+  if (step.kind === 'plank') return 'plank_start';
+  if (step.exerciseId === 'wall-crunch') {
+    return step.setIndex === 1 ? 'crunch_start' : 'crunch_next_set';
+  }
+  return step.setIndex === 1 ? 'pushup_start' : 'pushup_next_set';
+}
+
+interface HomeGuidedWorkoutOverlayProps {
+  config: HomeGuidedConfig;
+  settings: GuidanceSettings;
+  onComplete: (result: HomeGuidedWorkoutResult) => void;
+  onDiscard: () => void;
+}
+
+export function HomeGuidedWorkoutOverlay({
+  config,
+  settings,
+  onComplete,
+  onDiscard,
+}: HomeGuidedWorkoutOverlayProps) {
+  const steps = useMemo<GuidedStep[]>(() => {
+    const list: GuidedStep[] = [];
+    for (let i = 1; i <= config.pushupSets; i++) {
+      list.push({
+        id: `pushup-${i}`,
+        kind: 'reps',
+        exerciseId: 'pushup',
+        name: '标准俯卧撑',
+        setIndex: i,
+        totalSets: config.pushupSets,
+        targetCount: config.pushupReps,
+        // Controlled realistic tempo: 1.6s eccentric down + 1.6s concentric up
+        repCycleMs: 3200,
+        restAfterSec: i < config.pushupSets ? 35 : 40,
+        photo: pushupFullImg,
+        downLabel: '慢放吸气',
+        upLabel: '推起吐气',
+        cue: '全身绷直五点一线，手肘向后斜收 45°',
+      });
+    }
+    for (let i = 1; i <= config.crunchSets; i++) {
+      list.push({
+        id: `crunch-${i}`,
+        kind: 'reps',
+        exerciseId: 'wall-crunch',
+        name: '靠墙仰卧摸腿',
+        setIndex: i,
+        totalSets: config.crunchSets,
+        targetCount: config.crunchReps,
+        // Controlled realistic tempo: 1.45s eccentric down + 1.45s concentric up
+        repCycleMs: 2900,
+        restAfterSec: i < config.crunchSets ? 30 : 40,
+        photo: wallCrunchFullImg,
+        downLabel: '慢落吸气',
+        upLabel: '卷起摸腿',
+        cue: '下背贴紧瑜伽垫，吐气卷起肩胛摸小腿',
+      });
+    }
+    list.push({
+      id: 'plank-final',
+      kind: 'plank',
+      exerciseId: 'plank',
+      name: '标准平板支撑',
+      setIndex: 1,
+      totalSets: 1,
+      targetCount: Math.max(15, config.plankTargetSec),
+      repCycleMs: 1000,
+      restAfterSec: 0,
+      photo: PLANK_IMAGES.correctForm,
+      downLabel: '鼻吸 4 秒',
+      upLabel: '口呼 4 秒',
+      cue: '沉肩推地、收紧腹部、夹紧臀部，不要憋气',
+    });
+    return list;
+  }, [config]);
+
+  const [stepIdx, setStepIdx] = useState(0);
+  const [phase, setPhase] = useState<RunnerPhase>('prep');
+  const [isPaused, setIsPaused] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [paceMode, setPaceMode] = useState<PaceMode>('normal');
+
+  // 16s gives clean room for session_intro (8.0s) -> pushup_start (3.5s) -> 3-2-1-Go (2.9s)
+  const [prepRemaining, setPrepRemaining] = useState<number>(
+    settings.voiceEnabled ? 16 : settings.prepSeconds
+  );
+  const [restRemaining, setRestRemaining] = useState<number>(0);
+  const [waitingLeadIn, setWaitingLeadIn] = useState(false);
+
+  // Active rep exercise state
+  const [currentRep, setCurrentRep] = useState(0);
+  const [repHalfPhase, setRepHalfPhase] = useState<'down' | 'up'>('down');
+
+  // Active plank state
+  const [plankElapsed, setPlankElapsed] = useState(0);
+
+  // Live companion speaking caption state
+  const [speakingCue, setSpeakingCue] = useState<VoiceCueId | null>(null);
+
+  // Recorded actuals for auto-logging
+  const [pushupRecords, setPushupRecords] = useState<number[]>([]);
+  const [crunchRecords, setCrunchRecords] = useState<number[]>([]);
+  const [recordedPlankSec, setRecordedPlankSec] = useState(0);
+  const [lastCompletedType, setLastCompletedType] = useState<
+    'pushup' | 'wall-crunch' | null
+  >(null);
+
+  const [effort, setEffort] = useState<PerceivedEffort>('moderate');
+  const [confirmExit, setConfirmExit] = useState(false);
+
+  const currentStep = steps[stepIdx] ?? steps[0];
+  const nextStep = steps[stepIdx + 1];
+
+  const voiceOn = settings.voiceEnabled && !muted;
+  const sfxOn = settings.soundEffectsEnabled && !muted;
+  const breathAudioOn = settings.breathGuideEnabled && !muted;
+  const activeVoicePackId = settings.voicePackId || DEFAULT_VOICE_PACK_ID;
+
+  const plankCueToggleRef = useRef(0);
+  const finishDelayTimerRef = useRef<number | null>(null);
+  const breathCycleSec = plankElapsed % 8;
+  const isInhale = breathCycleSec < 4;
+  const breathBeatIndex = breathCycleSec % 4;
+
+  const clearPendingFinishTimer = () => {
+    if (finishDelayTimerRef.current !== null) {
+      window.clearTimeout(finishDelayTimerRef.current);
+      finishDelayTimerRef.current = null;
+    }
+  };
+
+  // Keep screen awake, bind voice pack, & deliver warm opening greeting
+  useEffect(() => {
+    audioCoach.unlock();
+    void audioCoach.requestWakeLock();
+    voicePackPlayer.setActivePackId(activeVoicePackId);
+    voicePackPlayer.subscribeSpeaking((cue) => setSpeakingCue(cue));
+
+    void voicePackPlayer.playCue('session_intro', {
+      enabled: voiceOn,
+      packId: activeVoicePackId,
+      interrupt: true,
+    });
+
+    return () => {
+      clearPendingFinishTimer();
+      voicePackPlayer.subscribeSpeaking(null);
+      voicePackPlayer.stop();
+      audioCoach.stopBreathAudio();
+      audioCoach.cancelSpeech();
+      void audioCoach.releaseWakeLock();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Stop voice immediately if user mutes or pauses
+  useEffect(() => {
+    if (muted || isPaused) {
+      voicePackPlayer.stop();
+    }
+  }, [muted, isPaused]);
+
+  // Stop breath audio on mute/pause/phase leave
+  useEffect(() => {
+    if (
+      muted ||
+      isPaused ||
+      phase !== 'active' ||
+      currentStep.kind !== 'plank'
+    ) {
+      audioCoach.stopBreathAudio();
+    }
+  }, [muted, isPaused, phase, currentStep.kind]);
+
+  // Helper to commit a rep step and transition to rest or next
+  const finishRepStep = (completedCount: number) => {
+    const safeCount = Math.max(1, completedCount);
+    if (currentStep.exerciseId === 'pushup') {
+      setPushupRecords((prev) => [...prev, safeCount]);
+      setLastCompletedType('pushup');
+    } else if (currentStep.exerciseId === 'wall-crunch') {
+      setCrunchRecords((prev) => [...prev, safeCount]);
+      setLastCompletedType('wall-crunch');
+    }
+
+    if (stepIdx < steps.length - 1) {
+      const restSec = currentStep.restAfterSec || 30;
+      const upcoming = steps[stepIdx + 1];
+      setRestRemaining(restSec);
+      setPhase('rest');
+      audioCoach.playRestChime(sfxOn);
+
+      if (upcoming) {
+        const transitionCue: VoiceCueId =
+          upcoming.exerciseId === 'wall-crunch' &&
+          currentStep.exerciseId !== 'wall-crunch'
+            ? 'crunch_transition'
+            : upcoming.exerciseId === 'plank'
+            ? 'plank_transition'
+            : 'rest_great';
+        void voicePackPlayer.playCue(transitionCue, {
+          enabled: voiceOn,
+          packId: activeVoicePackId,
+          interrupt: true,
+        });
+      }
+    } else {
+      setPhase('summary');
+      audioCoach.playCompleteChime(sfxOn);
+      void voicePackPlayer.playCue('session_complete', {
+        enabled: voiceOn,
+        packId: activeVoicePackId,
+        interrupt: true,
+      });
+    }
+  };
+
+  // Helper to finish plank step
+  const finishPlankStep = (heldSec: number) => {
+    const safeSec = Math.max(1, heldSec);
+    setRecordedPlankSec(safeSec);
+    setPhase('summary');
+    audioCoach.stopBreathAudio();
+    audioCoach.playCompleteChime(sfxOn);
+    void voicePackPlayer.playCue('session_complete', {
+      enabled: voiceOn,
+      packId: activeVoicePackId,
+      interrupt: true,
+    });
+  };
+
+  // 1. Prep Countdown Timer: session_intro (8.0s) -> posture cue (3.5s) -> 3-2-1-Go (2.9s) -> Rep 1
+  useEffect(() => {
+    if (phase !== 'prep' || isPaused) return;
+    const timer = window.setInterval(() => {
+      setPrepRemaining((prev) => {
+        if (prev <= 1) {
+          audioCoach.playStartGo(sfxOn);
+          setWaitingLeadIn(false);
+          setPhase('active');
+          setCurrentRep(0);
+          setRepHalfPhase('down');
+          setPlankElapsed(0);
+          // pushup_start already finished right before 3-2-1-Go, so Rep 1 starts cleanly without overlap
+          return 0;
+        }
+        if (prev === 8) {
+          void voicePackPlayer.playCue(getStepStartCue(steps[0]), {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        } else if (prev === 4) {
+          void voicePackPlayer.playCue('countdown_321_go', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        }
+        if (prev <= 4) {
+          audioCoach.playCountdownTick(sfxOn);
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [phase, isPaused, sfxOn, voiceOn, activeVoicePackId, steps]);
+
+  // 2. Active Rep-Based Cadence Engine (Push-ups & Wall Crunches)
+  useEffect(() => {
+    if (
+      phase !== 'active' ||
+      isPaused ||
+      waitingLeadIn ||
+      currentStep.kind !== 'reps'
+    ) {
+      return;
+    }
+
+    const halfMs = Math.round(
+      (currentStep.repCycleMs * PACE_MULTIPLIER[paceMode]) / 2
+    );
+
+    let subTick = 0;
+    let repCounter = currentRep;
+
+    // Immediate opening downbeat if starting at 0
+    if (repCounter === 0) {
+      audioCoach.playRepBeat('down', false, sfxOn);
+      setRepHalfPhase('down');
+      void voicePackPlayer.playCue('pace_down', {
+        enabled: voiceOn,
+        packId: activeVoicePackId,
+        interrupt: false,
+      });
+    }
+
+    const timer = window.setInterval(() => {
+      subTick += 1;
+      if (subTick % 2 === 1) {
+        // Concentric UP beat -> complete 1 rep
+        repCounter += 1;
+        setRepHalfPhase('up');
+        setCurrentRep(repCounter);
+
+        const remaining = currentStep.targetCount - repCounter;
+        const isMilestone =
+          repCounter % 5 === 0 || remaining <= 3 || remaining === 0;
+        audioCoach.playRepBeat('up', isMilestone, sfxOn);
+
+        if (remaining === 0) {
+          window.clearInterval(timer);
+          clearPendingFinishTimer();
+          // Give 1.05s breath room so trailing voice finishes naturally before rest transition speaks
+          finishDelayTimerRef.current = window.setTimeout(() => {
+            finishDelayTimerRef.current = null;
+            finishRepStep(repCounter);
+          }, 1050);
+          return;
+        }
+
+        if (remaining === 3 && currentStep.targetCount >= 6) {
+          void voicePackPlayer.playCue('last_3_reps', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        } else if (remaining === 1) {
+          void voicePackPlayer.playCue('last_1_rep', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        } else if (
+          currentStep.targetCount >= 6 &&
+          repCounter === Math.floor(currentStep.targetCount / 2)
+        ) {
+          const halfCue: VoiceCueId =
+            currentStep.exerciseId === 'wall-crunch'
+              ? 'crunch_half'
+              : 'pushup_half';
+          void voicePackPlayer.playCue(halfCue, {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        } else {
+          // Every rep counted aloud cleanly without interrupting mid-sentence coaching
+          void voicePackPlayer.playRep(repCounter, {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: false,
+          });
+        }
+      } else {
+        // Eccentric DOWN beat
+        setRepHalfPhase('down');
+        audioCoach.playRepBeat('down', false, sfxOn);
+        // Gentle "慢放" tempo anchor on the first 2 eccentric drops
+        if (repCounter >= 1 && repCounter <= 2) {
+          void voicePackPlayer.playCue('pace_down', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: false,
+          });
+        }
+      }
+    }, halfMs);
+
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    phase,
+    isPaused,
+    waitingLeadIn,
+    stepIdx,
+    paceMode,
+    sfxOn,
+    voiceOn,
+    activeVoicePackId,
+  ]);
+
+  // 3. Active Plank Countdown + Breathing Soundscape + Expressive Eyes-Free Companion
+  useEffect(() => {
+    if (phase !== 'active' || isPaused || currentStep.kind !== 'plank') return;
+
+    const target = currentStep.targetCount;
+    const halfSec = Math.floor(target / 2);
+
+    const timer = window.setInterval(() => {
+      setPlankElapsed((prev) => {
+        const next = prev + 1;
+        const remaining = target - next;
+
+        if (remaining <= 0) {
+          window.clearInterval(timer);
+          audioCoach.stopBreathAudio();
+          clearPendingFinishTimer();
+          // Let "停！" land completely before playing session_complete celebration
+          finishDelayTimerRef.current = window.setTimeout(() => {
+            finishDelayTimerRef.current = null;
+            finishPlankStep(target);
+          }, 650);
+          return target;
+        }
+
+        // Breathing soundscape cues
+        if (breathAudioOn) {
+          const cyclePos = next % 8;
+          const phaseNow: 'inhale' | 'exhale' =
+            cyclePos < 4 ? 'inhale' : 'exhale';
+          const beatIdx = cyclePos % 4;
+          if (cyclePos === 0) {
+            audioCoach.playBreathPhase(
+              'inhale',
+              settings.breathSoundStyle,
+              true
+            );
+          } else if (cyclePos === 4) {
+            audioCoach.playBreathPhase(
+              'exhale',
+              settings.breathSoundStyle,
+              true
+            );
+          }
+          audioCoach.playBreathBeat(
+            phaseNow,
+            beatIdx,
+            settings.breathSoundStyle,
+            true
+          );
+        }
+
+        // Expressive eyes-free plank companion cues spaced cleanly by measured clip durations
+        if (remaining <= 3) {
+          audioCoach.playCountdownTick(sfxOn);
+        }
+
+        if (remaining === 5) {
+          void voicePackPlayer.playCue('plank_final_5', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        } else if (remaining === 11 && target >= 22) {
+          void voicePackPlayer.playCue('plank_last_10', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        } else if (remaining === 16 && target >= 32) {
+          void voicePackPlayer.playCue('plank_last_15', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        } else if (next === halfSec && target >= 25 && remaining > 19) {
+          void voicePackPlayer.playCue('plank_half', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        } else if (
+          next === 14 &&
+          target >= 40 &&
+          Math.abs(next - halfSec) >= 7
+        ) {
+          void voicePackPlayer.playCue('plank_breath', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: false,
+          });
+        } else if (
+          next > 20 &&
+          next % 25 === 0 &&
+          remaining > 21 &&
+          Math.abs(next - halfSec) >= 8
+        ) {
+          const cue: VoiceCueId =
+            plankCueToggleRef.current % 2 === 0
+              ? 'plank_posture'
+              : 'plank_breath';
+          plankCueToggleRef.current += 1;
+          void voicePackPlayer.playCue(cue, {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: false,
+          });
+        }
+
+        return next;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    phase,
+    isPaused,
+    stepIdx,
+    sfxOn,
+    voiceOn,
+    activeVoicePackId,
+    breathAudioOn,
+    settings.breathSoundStyle,
+  ]);
+
+  // Trigger initial breath swell when Plank step begins
+  useEffect(() => {
+    if (
+      phase === 'active' &&
+      !isPaused &&
+      currentStep.kind === 'plank' &&
+      plankElapsed === 0 &&
+      breathAudioOn
+    ) {
+      audioCoach.playBreathPhase('inhale', settings.breathSoundStyle, true);
+    }
+  }, [
+    phase,
+    isPaused,
+    currentStep.kind,
+    plankElapsed,
+    breathAudioOn,
+    settings.breathSoundStyle,
+  ]);
+
+  // 4. Rest Countdown Timer: rest_almost (8s left) -> upcoming posture cue / 3-2-1-Go -> zero-overlap start
+  useEffect(() => {
+    if (phase !== 'rest' || isPaused) return;
+    const upcoming = steps[stepIdx + 1];
+    const upcomingCue = upcoming ? getStepStartCue(upcoming) : null;
+    // crunch_start (4.0s) & crunch_next_set (3.5s) fire at 4s left; pushup_next_set (3.0s) & plank 3-2-1 (2.9s) fire at 3s left
+    const preStartTriggerPrev =
+      upcomingCue === 'crunch_start' || upcomingCue === 'crunch_next_set'
+        ? 5
+        : 4;
+
+    const timer = window.setInterval(() => {
+      setRestRemaining((prev) => {
+        if (prev <= 1) {
+          advanceToNextStep(true);
+          return 0;
+        }
+        if (prev === 9) {
+          void voicePackPlayer.playCue('rest_almost', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        } else if (prev === preStartTriggerPrev && upcoming) {
+          if (upcoming.kind === 'plank') {
+            void voicePackPlayer.playCue('countdown_321_go', {
+              enabled: voiceOn,
+              packId: activeVoicePackId,
+              interrupt: true,
+            });
+          } else if (upcomingCue) {
+            void voicePackPlayer.playCue(upcomingCue, {
+              enabled: voiceOn,
+              packId: activeVoicePackId,
+              interrupt: true,
+            });
+          }
+        }
+        if (prev <= 4) {
+          audioCoach.playCountdownTick(sfxOn);
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, isPaused, stepIdx, sfxOn, voiceOn, activeVoicePackId, steps]);
+
+  const advanceToNextStep = (preStartCueAlreadyPlayed = false) => {
+    clearPendingFinishTimer();
+    const nextIdx = stepIdx + 1;
+    if (nextIdx >= steps.length) {
+      setPhase('summary');
+      audioCoach.playCompleteChime(sfxOn);
+      void voicePackPlayer.playCue('session_complete', {
+        enabled: voiceOn,
+        packId: activeVoicePackId,
+        interrupt: true,
+      });
+      return;
+    }
+    const upcoming = steps[nextIdx];
+    setStepIdx(nextIdx);
+    setCurrentRep(0);
+    setRepHalfPhase('down');
+    setPlankElapsed(0);
+    setPhase('active');
+    audioCoach.playStartGo(sfxOn);
+
+    const startCue = getStepStartCue(upcoming);
+
+    if (upcoming.kind === 'plank') {
+      // Plank start coaching plays right as the hold timer starts
+      setWaitingLeadIn(false);
+      void voicePackPlayer.playCue(startCue, {
+        enabled: voiceOn,
+        packId: activeVoicePackId,
+        interrupt: true,
+      });
+    } else if (!preStartCueAlreadyPlayed && voiceOn) {
+      // User manually tapped "跳过休息开始": let the short posture start cue finish before Rep 1 ticks
+      setWaitingLeadIn(true);
+      void voicePackPlayer
+        .playCue(startCue, {
+          enabled: true,
+          packId: activeVoicePackId,
+          interrupt: true,
+        })
+        .finally(() => {
+          setWaitingLeadIn(false);
+        });
+    } else {
+      // Natural rest transition: startCue already finished at 0s, start Rep 1 immediately!
+      setWaitingLeadIn(false);
+    }
+  };
+
+  const adjustLastCompletedRep = (delta: number) => {
+    if (lastCompletedType === 'pushup') {
+      setPushupRecords((prev) => {
+        if (prev.length === 0) return prev;
+        const copy = [...prev];
+        copy[copy.length - 1] = Math.max(1, copy[copy.length - 1] + delta);
+        return copy;
+      });
+    } else if (lastCompletedType === 'wall-crunch') {
+      setCrunchRecords((prev) => {
+        if (prev.length === 0) return prev;
+        const copy = [...prev];
+        copy[copy.length - 1] = Math.max(1, copy[copy.length - 1] + delta);
+        return copy;
+      });
+    }
+  };
+
+  const lastCompletedValue =
+    lastCompletedType === 'pushup'
+      ? pushupRecords[pushupRecords.length - 1] ?? 0
+      : lastCompletedType === 'wall-crunch'
+      ? crunchRecords[crunchRecords.length - 1] ?? 0
+      : 0;
+
+  const progressRatio =
+    currentStep.kind === 'reps'
+      ? Math.min(1, currentRep / Math.max(1, currentStep.targetCount))
+      : Math.min(1, plankElapsed / Math.max(1, currentStep.targetCount));
+
+  const totalPushupReps = pushupRecords.reduce((a, b) => a + b, 0);
+  const totalCrunchReps = crunchRecords.reduce((a, b) => a + b, 0);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-[#07090C] text-[#F4F6F8] flex flex-col pt-safe-header pb-safe"
+      role="dialog"
+      aria-modal="true"
+      aria-label="晚间居家三件套音效跟练"
+    >
+      {/* Top Minimal Control Bar */}
+      <header className="px-4 h-14 flex items-center justify-between gap-2 border-b border-white/8 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            if (phase === 'summary') {
+              onDiscard();
+            } else {
+              setIsPaused(true);
+              setConfirmExit(true);
+            }
+          }}
+          className="min-h-11 min-w-11 px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] flex items-center justify-center text-[#D3DCE6]"
+          aria-label="退出跟练"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
+        <div className="text-center min-w-0">
+          <p className="text-sm font-semibold text-[#F4F6F8] truncate">
+            晚间居家三件套
+          </p>
+          <p className="text-xs text-[#8E98A8] tabular-nums">
+            {voiceOn ? '免看屏语音陪练' : '静音跟练'} · 第{' '}
+            {Math.min(stepIdx + 1, steps.length)} / {steps.length} 步
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {currentStep.kind === 'reps' && phase !== 'summary' && (
+            <button
+              type="button"
+              onClick={() =>
+                setPaceMode((prev) =>
+                  prev === 'normal'
+                    ? 'slow'
+                    : prev === 'slow'
+                    ? 'fast'
+                    : 'normal'
+                )
+              }
+              className="min-h-10 px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-xs font-medium text-[#D3DCE6] whitespace-nowrap"
+            >
+              {PACE_LABEL[paceMode]}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setMuted((m) => !m)}
+            className={`min-h-11 min-w-11 rounded-xl flex items-center justify-center border transition-colors ${
+              muted
+                ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                : 'bg-white/[0.06] border-white/10 text-[#C8F53B]'
+            }`}
+            aria-label={muted ? '取消静音' : '静音'}
+          >
+            {muted ? (
+              <VolumeX className="w-5 h-5" />
+            ) : (
+              <Volume2 className="w-5 h-5" />
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Overall 3-Exercise Step Progress Bar */}
+      <div className="px-4 pt-3 shrink-0">
+        <div className="grid grid-cols-3 gap-1.5">
+          {(['pushup', 'wall-crunch', 'plank'] as const).map((exId, idx) => {
+            const label =
+              exId === 'pushup'
+                ? '1. 俯卧撑'
+                : exId === 'wall-crunch'
+                ? '2. 靠墙摸腿'
+                : '3. 平板支撑';
+            const isCurrent =
+              phase !== 'summary' && currentStep.exerciseId === exId;
+            const isDone =
+              phase === 'summary' ||
+              (exId === 'pushup' && currentStep.exerciseId !== 'pushup') ||
+              (exId === 'wall-crunch' && currentStep.exerciseId === 'plank');
+            return (
+              <div
+                key={exId}
+                className={`rounded-xl px-2.5 py-1.5 text-center border text-xs font-medium transition-colors ${
+                  isCurrent
+                    ? 'bg-[#C8F53B]/15 border-[#C8F53B]/45 text-[#C8F53B]'
+                    : isDone
+                    ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-300'
+                    : 'bg-white/[0.03] border-white/8 text-[#7C8797]'
+                }`}
+              >
+                <span className="truncate block">
+                  {isDone ? `${idx + 1}. 已完成` : label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main Content Body */}
+      <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col justify-between gap-4 max-w-xl w-full mx-auto">
+        {phase === 'summary' ? (
+          <div className="my-auto space-y-5">
+            <div className="text-center space-y-2">
+              <div className="w-16 h-16 rounded-full bg-[#C8F53B]/15 border border-[#C8F53B]/40 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-9 h-9 text-[#C8F53B]" />
+              </div>
+              <h2 className="text-2xl font-bold text-[#F4F6F8]">
+                今晚三件套全部完成
+              </h2>
+              <p className="text-sm text-[#9AA5B4]">
+                确认下方实记数据与体感后，将自动同步至今日日历并优化明天的训练目标。
+              </p>
+            </div>
+
+            <div className="rounded-3xl bg-[#14181F] border border-white/10 divide-y divide-white/8">
+              <div className="px-5 py-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#F4F6F8]">
+                    标准俯卧撑
+                  </p>
+                  <p className="text-xs text-[#8E98A8] mt-0.5 tabular-nums">
+                    {pushupRecords.length > 0
+                      ? pushupRecords.map((r, i) => `第${i + 1}组 ${r}次`).join(' · ')
+                      : '未记录组数'}
+                  </p>
+                </div>
+                <span className="font-timer text-2xl font-bold text-[#C8F53B] tabular-nums shrink-0">
+                  {totalPushupReps} 次
+                </span>
+              </div>
+
+              <div className="px-5 py-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#F4F6F8]">
+                    靠墙仰卧摸腿
+                  </p>
+                  <p className="text-xs text-[#8E98A8] mt-0.5 tabular-nums">
+                    {crunchRecords.length > 0
+                      ? crunchRecords.map((r, i) => `第${i + 1}组 ${r}次`).join(' · ')
+                      : '未记录组数'}
+                  </p>
+                </div>
+                <span className="font-timer text-2xl font-bold text-[#C8F53B] tabular-nums shrink-0">
+                  {totalCrunchReps} 次
+                </span>
+              </div>
+
+              <div className="px-5 py-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#F4F6F8]">
+                    标准平板支撑
+                  </p>
+                  <p className="text-xs text-[#8E98A8] mt-0.5">
+                    {typeof config.plankChallengeDay === 'number'
+                      ? `自动打卡 30 天挑战第 ${config.plankChallengeDay} 天`
+                      : '核心耐力记录'}
+                  </p>
+                </div>
+                <span className="font-timer text-2xl font-bold text-[#C8F53B] tabular-nums shrink-0">
+                  {formatDurationShort(recordedPlankSec)}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <p className="text-xs font-medium text-[#9AA5B4] text-center">
+                今晚整体体感如何？（用于微调明天推荐目标）
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'easy', label: '轻松', desc: '明天可微涨' },
+                    { id: 'moderate', label: '适中', desc: '节奏正好' },
+                    { id: 'hard', label: '吃力', desc: '明天先稳住' },
+                  ] as const
+                ).map((item) => {
+                  const selected = effort === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setEffort(item.id)}
+                      className={`min-h-[60px] rounded-2xl border px-3 py-2.5 text-center transition-colors ${
+                        selected
+                          ? 'bg-[#C8F53B]/15 border-[#C8F53B] text-[#C8F53B]'
+                          : 'bg-[#14181F] border-white/10 text-[#D3DCE6]'
+                      }`}
+                    >
+                      <span className="block text-sm font-bold">
+                        {item.label}
+                      </span>
+                      <span className="block text-[11px] opacity-75 mt-0.5">
+                        {item.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                onComplete({
+                  pushupSetReps: pushupRecords,
+                  crunchSetReps: crunchRecords,
+                  plankDurationSec: recordedPlankSec,
+                  plankTargetSec: config.plankTargetSec,
+                  plankChallengeDay: config.plankChallengeDay,
+                  effort,
+                })
+              }
+              className="w-full min-h-[56px] rounded-2xl bg-[#C8F53B] hover:bg-[#d5ff4d] active:scale-[0.98] text-[#0B0D10] text-base font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-[#C8F53B]/15"
+            >
+              <Check className="w-5 h-5" />
+              <span>确认并自动写入今日日历</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Live Real-Person Posture Reference Card (Phone Beside Yoga Mat) */}
+            <div className="relative rounded-3xl overflow-hidden bg-[#12161D] border border-white/10 aspect-[16/9] shrink-0">
+              <img
+                src={
+                  phase === 'rest' && nextStep
+                    ? nextStep.photo
+                    : currentStep.photo
+                }
+                alt={
+                  phase === 'rest' && nextStep
+                    ? nextStep.name
+                    : currentStep.name
+                }
+                className="w-full h-full object-contain bg-[#0D1015]"
+                referrerPolicy="no-referrer"
+              />
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 py-3 flex items-end justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs text-[#C8F53B] font-semibold">
+                    {phase === 'rest' && nextStep
+                      ? `下一组准备 · ${nextStep.name}`
+                      : `${currentStep.name} · 第 ${currentStep.setIndex}/${currentStep.totalSets} 组`}
+                  </p>
+                  <p className="text-xs text-[#E4EAF1] truncate mt-0.5">
+                    {phase === 'rest' && nextStep
+                      ? nextStep.cue
+                      : currentStep.cue}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Live Companion Voice Caption Strip */}
+            {voiceOn && (
+              <div
+                className={`rounded-2xl border px-3.5 py-2.5 flex items-center gap-2.5 shrink-0 transition-colors ${
+                  speakingCue
+                    ? 'bg-[#C8F53B]/10 border-[#C8F53B]/35'
+                    : 'bg-[#12161D] border-white/8'
+                }`}
+              >
+                <div
+                  className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
+                    speakingCue
+                      ? 'bg-[#C8F53B]/20 text-[#C8F53B]'
+                      : 'bg-white/[0.06] text-[#8E98A8]'
+                  }`}
+                >
+                  <Mic
+                    className={`w-3.5 h-3.5 ${
+                      speakingCue ? 'animate-pulse' : ''
+                    }`}
+                  />
+                </div>
+                <p className="text-xs text-[#E4EAF1] leading-snug line-clamp-2 min-w-0">
+                  {speakingCue && VOICE_SCRIPT_MAP[speakingCue]
+                    ? `“${VOICE_SCRIPT_MAP[speakingCue].text}”`
+                    : '陪练语音已就绪 · 手机放垫旁即可，全程听口令无需看屏'}
+                </p>
+              </div>
+            )}
+
+            {/* Giant Readable Center Telemetry Display */}
+            <div className="flex-1 flex flex-col items-center justify-center text-center py-2">
+              {phase === 'prep' && (
+                <div className="space-y-3">
+                  <p className="text-sm font-medium text-[#C8F53B]">
+                    把手机放瑜伽垫旁 · 全程听陪练口令即可
+                  </p>
+                  <div className="font-timer text-[96px] leading-none font-bold text-[#C8F53B] tabular-nums">
+                    {prepRemaining}
+                  </div>
+                  <p className="text-sm text-[#9AA5B4]">
+                    第一项：{currentStep.name}（目标 {currentStep.targetCount} 次）
+                  </p>
+                </div>
+              )}
+
+              {phase === 'rest' && (
+                <div className="w-full space-y-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-sky-400">
+                      组间休息 · 调整呼吸
+                    </p>
+                    <div className="font-timer text-[84px] leading-none font-bold text-[#F4F6F8] tabular-nums">
+                      {restRemaining}s
+                    </div>
+                  </div>
+
+                  {/* Quick actual-reps correction for the set just completed */}
+                  {lastCompletedType && (
+                    <div className="rounded-2xl bg-[#14181F] border border-white/10 px-4 py-3 flex items-center justify-between gap-3">
+                      <div className="text-left">
+                        <p className="text-xs text-[#8E98A8]">
+                          刚完成本组实记（可随时微调）
+                        </p>
+                        <p className="text-sm font-semibold text-[#F4F6F8] tabular-nums mt-0.5">
+                          {lastCompletedType === 'pushup'
+                            ? '标准俯卧撑'
+                            : '靠墙仰卧摸腿'}{' '}
+                          · {lastCompletedValue} 次
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => adjustLastCompletedRep(-1)}
+                          className="w-10 h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[#F4F6F8]"
+                          aria-label="减少1次"
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => adjustLastCompletedRep(1)}
+                          className="w-10 h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[#F4F6F8]"
+                          aria-label="增加1次"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {phase === 'active' && currentStep.kind === 'reps' && (
+                <div className="w-full space-y-4">
+                  <div className="flex items-baseline justify-center gap-2">
+                    <span className="font-timer text-[96px] leading-none font-bold text-[#C8F53B] tabular-nums">
+                      {String(currentRep).padStart(2, '0')}
+                    </span>
+                    <span className="font-timer text-3xl text-[#7C8797] tabular-nums">
+                      / {currentStep.targetCount}
+                    </span>
+                  </div>
+
+                  {/* Rhythmic Phase Visual Cue */}
+                  <div className="flex items-center justify-center gap-3">
+                    {waitingLeadIn ? (
+                      <span className="px-4 py-2 rounded-2xl text-sm font-bold bg-[#C8F53B]/15 text-[#C8F53B] border border-[#C8F53B]/40">
+                        听口令就位 · 马上开始计数
+                      </span>
+                    ) : (
+                      <>
+                        <span
+                          className={`px-4 py-2 rounded-2xl text-sm font-bold transition-all duration-200 ${
+                            repHalfPhase === 'down'
+                              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40 scale-105'
+                              : 'bg-white/[0.04] text-[#7C8797] border border-white/6'
+                          }`}
+                        >
+                          {currentStep.downLabel}
+                        </span>
+                        <span
+                          className={`px-4 py-2 rounded-2xl text-sm font-bold transition-all duration-200 ${
+                            repHalfPhase === 'up'
+                              ? 'bg-[#C8F53B]/20 text-[#C8F53B] border border-[#C8F53B]/50 scale-105'
+                              : 'bg-white/[0.04] text-[#7C8797] border border-white/6'
+                          }`}
+                        >
+                          {currentStep.upLabel}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Progress Track */}
+                  <div className="h-2 rounded-full bg-white/10 overflow-hidden max-w-xs mx-auto">
+                    <div
+                      className="h-full bg-[#C8F53B] transition-all duration-300"
+                      style={{ width: `${Math.round(progressRatio * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {phase === 'active' && currentStep.kind === 'plank' && (
+                <div className="w-full space-y-4">
+                  <div className="font-timer text-[92px] leading-none font-bold text-[#C8F53B] tabular-nums">
+                    {formatClock(
+                      Math.max(0, currentStep.targetCount - plankElapsed)
+                    )}
+                  </div>
+
+                  {/* Synchronized 4s Inhale / 4s Exhale Indicator */}
+                  <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-[#14181F] border border-white/10">
+                    <Wind
+                      className={`w-4 h-4 ${
+                        isInhale ? 'text-sky-400' : 'text-[#C8F53B]'
+                      }`}
+                    />
+                    <span className="text-sm font-semibold text-[#F4F6F8]">
+                      {isInhale ? '缓慢鼻吸气' : '稳定口呼气'}
+                    </span>
+                    <span className="font-timer text-sm text-[#8E98A8] tabular-nums">
+                      {breathBeatIndex + 1} / 4
+                    </span>
+                  </div>
+
+                  <div className="h-2 rounded-full bg-white/10 overflow-hidden max-w-xs mx-auto">
+                    <div
+                      className="h-full bg-[#C8F53B] transition-all duration-500"
+                      style={{ width: `${Math.round(progressRatio * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Thumb Controls */}
+            <div className="grid grid-cols-2 gap-3 shrink-0">
+              {phase === 'rest' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setRestRemaining((r) => r + 15)}
+                    className="min-h-[54px] rounded-2xl bg-[#14181F] border border-white/10 text-sm font-semibold text-[#D3DCE6] flex items-center justify-center gap-1.5"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>多休 15 秒</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => advanceToNextStep(false)}
+                    className="min-h-[54px] rounded-2xl bg-[#C8F53B] text-[#0B0D10] text-sm font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <FastForward className="w-4 h-4" />
+                    <span>跳过休息开始</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIsPaused((p) => !p)}
+                    className="min-h-[54px] rounded-2xl bg-[#14181F] border border-white/10 text-sm font-semibold text-[#F4F6F8] flex items-center justify-center gap-2"
+                  >
+                    {isPaused ? (
+                      <>
+                        <Play className="w-4 h-4 text-[#C8F53B]" />
+                        <span>继续跟练</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="w-4 h-4" />
+                        <span>暂停</span>
+                      </>
+                    )}
+                  </button>
+
+                  {phase === 'active' && currentStep.kind === 'reps' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearPendingFinishTimer();
+                        setWaitingLeadIn(false);
+                        finishRepStep(
+                          currentRep > 0 ? currentRep : currentStep.targetCount
+                        );
+                      }}
+                      className="min-h-[54px] rounded-2xl bg-[#C8F53B]/15 border border-[#C8F53B]/45 text-sm font-bold text-[#C8F53B] flex items-center justify-center gap-1.5"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>
+                        {currentRep > 0
+                          ? `已完成(${currentRep}次)`
+                          : '直接记满本组'}
+                      </span>
+                    </button>
+                  ) : phase === 'active' && currentStep.kind === 'plank' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearPendingFinishTimer();
+                        finishPlankStep(Math.max(1, plankElapsed));
+                      }}
+                      className="min-h-[54px] rounded-2xl bg-[#C8F53B]/15 border border-[#C8F53B]/45 text-sm font-bold text-[#C8F53B] flex items-center justify-center gap-1.5"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>结束平板并结算</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrepRemaining(0);
+                        setPhase('active');
+                        audioCoach.playStartGo(sfxOn);
+                        if (voiceOn) {
+                          setWaitingLeadIn(true);
+                          void voicePackPlayer
+                            .playCue(getStepStartCue(steps[0]), {
+                              enabled: true,
+                              packId: activeVoicePackId,
+                              interrupt: true,
+                            })
+                            .finally(() => {
+                              setWaitingLeadIn(false);
+                            });
+                        } else {
+                          setWaitingLeadIn(false);
+                        }
+                      }}
+                      className="min-h-[54px] rounded-2xl bg-[#C8F53B] text-[#0B0D10] text-sm font-bold flex items-center justify-center gap-1.5"
+                    >
+                      <Play className="w-4 h-4" />
+                      <span>立即开始</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Confirm Exit Modal */}
+      {confirmExit && (
+        <div className="fixed inset-0 z-60 bg-black/75 backdrop-blur-sm flex items-center justify-center p-5">
+          <div className="w-full max-w-sm rounded-3xl bg-[#14181F] border border-white/12 p-5 space-y-4">
+            <h3 className="text-base font-bold text-[#F4F6F8]">
+              退出晚间三件套跟练？
+            </h3>
+            <p className="text-xs text-[#9AA5B4] leading-relaxed">
+              {pushupRecords.length > 0 ||
+              crunchRecords.length > 0 ||
+              plankElapsed >= 5
+                ? '你可以直接保存目前已完成的部分到今日日历，或放弃本次训练。'
+                : '尚未完成任何一组，退出不会写入今日日历。'}
+            </p>
+            <div className="space-y-2">
+              {(pushupRecords.length > 0 ||
+                crunchRecords.length > 0 ||
+                plankElapsed >= 5) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmExit(false);
+                    setRecordedPlankSec((prev) =>
+                      prev > 0 ? prev : plankElapsed
+                    );
+                    setPhase('summary');
+                  }}
+                  className="w-full min-h-[46px] rounded-2xl bg-[#C8F53B] text-[#0B0D10] text-sm font-bold"
+                >
+                  保存已完成部分到日历
+                </button>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmExit(false);
+                    setIsPaused(false);
+                  }}
+                  className="min-h-[44px] rounded-2xl bg-white/[0.06] text-sm font-semibold text-[#F4F6F8]"
+                >
+                  继续练
+                </button>
+                <button
+                  type="button"
+                  onClick={onDiscard}
+                  className="min-h-[44px] rounded-2xl bg-rose-500/15 border border-rose-500/35 text-sm font-semibold text-rose-300"
+                >
+                  放弃退出
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

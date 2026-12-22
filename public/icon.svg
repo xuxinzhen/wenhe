@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0B0D10" />
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#C8F53B" stroke-opacity="0.24" stroke-width="6" />
+  <!-- Core Alignment Horizontal Bar & Athletic Ring -->
+  <circle cx="256" cy="256" r="154" stroke="#1C222B" stroke-width="22" />
+  <path
+    d="M 256 102 A 154 154 0 1 1 122 332"
+    stroke="#C8F53B"
+    stroke-width="22"
+    stroke-linecap="round"
+  />
+  <!-- Stylized Straight Plank Alignment Line (Five-Point Form Mark) -->
+  <line x1="146" y1="262" x2="366" y2="262" stroke="#F4F6F8" stroke-width="22" stroke-linecap="round" />
+  <line x1="176" y1="262" x2="176" y2="316" stroke="#F4F6F8" stroke-width="20" stroke-linecap="round" />
+  <line x1="176" y1="316" x2="138" y2="316" stroke="#C8F53B" stroke-width="20" stroke-linecap="round" />
+  <circle cx="142" cy="212" r="24" fill="#C8F53B" />
+  <!-- Subtle Core Alignment Nodes -->
+  <circle cx="256" cy="262" r="8" fill="#0B0D10" />
+  <circle cx="352" cy="262" r="8" fill="#0B0D10" />
+</svg>
