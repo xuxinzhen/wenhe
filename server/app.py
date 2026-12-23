@@ -23,9 +23,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__
+from . import __version__, netinfo
 from .auth import make_token, mask_phone, normalize_phone, verify_token
-from .certs import CA_CERT, ensure_certs, lan_ips
+from .certs import CA_CERT
 from .coach.session import EXERCISES, CoachSession
 from .store import store
 from .tts import tts
@@ -33,6 +33,18 @@ from .tts import tts
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST_DIR = os.environ.get("WENHE_DIST_DIR", os.path.join(ROOT, "dist"))
 MODEL_PATH = os.path.join(ROOT, "server", "models", "pose_landmarker_full.task")
+
+
+def _https_urls(port: int) -> list[str]:
+    """Phone-reachable HTTPS URLs, Tailscale (IP + MagicDNS) first, then LAN."""
+    ts = netinfo.tailscale_info()
+    hosts: list[str] = []
+    if ts.get("dns_name"):
+        hosts.append(ts["dns_name"])
+    for ip in netinfo.all_ips():
+        if ip not in hosts:
+            hosts.append(ip)
+    return [f"https://{h}:{port}" for h in hosts]
 
 app = FastAPI(title="WenHe Home Coach Server", version=__version__)
 app.add_middleware(
@@ -70,14 +82,20 @@ class StateBody(BaseModel):
 # health / auth
 # --------------------------------------------------------------------------
 @app.get("/api/health")
-def health():
-    https_urls = [f"https://{ip}:8787" for ip in lan_ips()]
+def health(request: Request):
+    https_port = int(os.environ.get("WENHE_HTTPS_PORT", "8787"))
+    http_port = int(os.environ.get("WENHE_HTTP_PORT", "8788"))
+    ts = netinfo.tailscale_info()
+    urls = _https_urls(https_port)
+    ts_urls = [u for u in urls if "ts.net" in u or netinfo.is_tailscale_ip(u.split("//", 1)[1].split(":")[0])]
     return {
         "ok": True, "name": "wenhe-server", "version": __version__,
         "model": "mediapipe/pose_landmarker_full (BlazePose GHUM)",
         "tts": bool(tts.enabled), "time": int(time.time() * 1000),
-        "lan_ips": lan_ips(), "https_urls": https_urls,
-        "http_local": "http://localhost:8788",
+        "lan_ips": netinfo.all_ips(), "https_urls": urls,
+        "primary_url": (ts_urls or urls or [None])[0],
+        "tailscale": ts, "tailscale_urls": ts_urls,
+        "http_local": f"http://localhost:{http_port}",
         "ca_cert": "/api/certs/wenhe-ca.crt",
         "exercises": {k: dict(label=v["label"], kind=v["kind"]) for k, v in EXERCISES.items()},
         "stats": store.stats(),

@@ -1,19 +1,27 @@
 # -*- coding: utf-8 -*-
-"""Auto-generated local CA + server certificate for LAN HTTPS.
+"""Auto-generated local CA + server certificate for HTTPS.
 
 The browser camera API (getUserMedia) only works in a secure context, so the
-phone has to open the app over https://<PC-IP>:8787.  We generate a tiny local
-CA (wenhe-ca.crt, 10 years) and a server certificate signed by it with the
-current LAN IPs in its SAN list.  Install ``wenhe-ca.crt`` once on the phone
-(Settings -> Security -> Install CA certificate) and both Chrome and the
-Capacitor shell trust the server without warnings.
+phone has to open the app over https://<PC-address>:8787.  We generate a tiny
+local CA (wenhe-ca.crt, 10 years) and a server certificate signed by it with
+the current Tailscale address (100.x IP + MagicDNS name) and LAN IPs in its
+SAN list.  Install ``wenhe-ca.crt`` once on the phone (Settings -> Security ->
+Install CA certificate) and both Chrome and the Capacitor shell trust the
+server without warnings.
+
+Phone and PC are usually NOT on the same LAN (PC sits on the campus network,
+phone on cellular), so the canonical address is the PC's Tailscale IP — see
+``server/netinfo.py``.  Tailscale encrypts the transport with WireGuard, but
+the app is still served over HTTPS with this local CA so that the WebView /
+browser expose ``getUserMedia``.
 """
 from __future__ import annotations
 
 import datetime
 import ipaddress
 import os
-import socket
+
+from . import netinfo
 
 CERTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "certs")
 CA_CERT = os.path.join(CERTS_DIR, "wenhe-ca.crt")
@@ -24,46 +32,29 @@ SAN_FILE = os.path.join(CERTS_DIR, "san.txt")
 
 
 def lan_ips() -> list[str]:
-    ips: list[str] = []
-    try:
-        import psutil
-        for name, addrs in psutil.net_if_addrs().items():
-            for a in addrs:
-                if a.family == socket.AF_INET:
-                    ip = a.address
-                    if ip.startswith("127.") or ip.startswith("169.254."):
-                        continue
-                    if ip not in ips:
-                        ips.append(ip)
-    except Exception:
-        pass
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        if ip not in ips and not ip.startswith("127."):
-            ips.append(ip)
-    except Exception:
-        pass
-    # 虚拟网卡（WSL / VirtualBox / Tailscale）排在后面
-    def rank(ip: str) -> int:
-        if ip.startswith("172.17.") or ip.startswith("172.22.") or ip.startswith("192.168.56."):
-            return 2
-        if ip.startswith("100."):
-            return 1
-        return 0
-    return sorted(ips, key=rank)
+    """All usable IPv4 addresses, Tailscale IP first (kept for compatibility)."""
+    return netinfo.all_ips()
 
 
 def _san_list() -> list[str]:
+    """SAN entries: localhost + Tailscale IP/MagicDNS + remaining LAN IPs."""
     names = ["localhost"]
-    ips = ["127.0.0.1", "::1"] + lan_ips()
+    ts = netinfo.tailscale_info()
+    dns = ts.get("dns_name")
+    if dns:
+        names.append(dns)
+    ips = ["127.0.0.1", "::1"] + netinfo.all_ips()
     return names + ips
 
 
+def _is_tailscale_san(entry: str) -> bool:
+    if netinfo.is_tailscale_ip(entry):
+        return True
+    return entry.endswith(".ts.net")
+
+
 def ensure_certs(force: bool = False) -> tuple[str, str, str]:
-    """Generate certs if missing, expired or LAN IP changed. Returns paths."""
+    """Generate certs if missing, expired or addresses changed. Returns paths."""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
@@ -71,6 +62,16 @@ def ensure_certs(force: bool = False) -> tuple[str, str, str]:
 
     os.makedirs(CERTS_DIR, exist_ok=True)
     want = _san_list()
+    # If Tailscale is temporarily down at startup, keep previously issued
+    # Tailscale SAN entries so the certificate does not churn on every restart.
+    if os.path.exists(SAN_FILE):
+        try:
+            prev = [x.strip() for x in open(SAN_FILE, encoding="utf-8").read().split(",") if x.strip()]
+            for entry in prev:
+                if _is_tailscale_san(entry) and entry not in want:
+                    want.append(entry)
+        except Exception:
+            pass
     want_line = ",".join(want)
     if (not force and os.path.exists(CA_CERT) and os.path.exists(SRV_CERT)
             and os.path.exists(SRV_KEY) and os.path.exists(SAN_FILE)):
@@ -151,4 +152,5 @@ if __name__ == "__main__":
     print("server cert:", c)
     print("server key :", k)
     print("CA cert    :", ca)
-    print("LAN IPs    :", lan_ips())
+    print("Tailscale  :", netinfo.tailscale_info())
+    print("SAN        :", _san_list())

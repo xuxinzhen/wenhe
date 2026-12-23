@@ -172,12 +172,23 @@ export function LoginView({ onLogin }: LoginViewProps) {
                 <p className="text-[#7C8797] truncate mt-0.5">
                   {health.model.split(' (')[0]} · 已注册 {health.stats.users} 位用户
                 </p>
+                {health.tailscale && (
+                  <p
+                    className={`truncate mt-0.5 ${
+                      health.tailscale.available ? 'text-emerald-300/90' : 'text-amber-300/90'
+                    }`}
+                  >
+                    {health.tailscale.available
+                      ? `Tailscale 已连接 · ${health.tailscale.ip}`
+                      : 'Tailscale 未连接（仅同一局域网可访问）'}
+                  </p>
+                )}
               </>
             ) : healthError ? (
               <>
                 <p className="text-rose-200 font-medium">无法连接本机服务</p>
                 <p className="text-[#7C8797] mt-0.5">
-                  请在电脑上启动 `python -m server` 后刷新
+                  请确认电脑已运行 `python -m server`，手机已打开 Tailscale
                 </p>
               </>
             ) : (

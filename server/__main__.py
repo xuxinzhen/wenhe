@@ -15,27 +15,41 @@ import time
 
 import uvicorn
 
-from .certs import CA_CERT, ensure_certs, lan_ips
+from . import netinfo
+from .certs import CA_CERT, ensure_certs
 
 
 def _banner(https_port: int, http_port: int | None, https_on: bool):
-    ips = lan_ips()
+    ts = netinfo.tailscale_info(refresh=True)
+    lan = netinfo.other_lan_ips()
+    ts_ip = ts.get("ip")
+    ts_dns = ts.get("dns_name")
     print("")
-    print("=" * 66)
+    print("=" * 70)
     print("  稳核 · 居家陪练 本机服务 (WenHe Home Server)")
-    print("=" * 66)
+    print("=" * 70)
     if https_on:
-        for ip in ips:
-            print(f"  手机 / APK 访问 (摄像头可用):  https://{ip}:{https_port}")
+        if ts_ip:
+            print("  【手机 / APK 访问 · 跨网络可用】")
+            print("    1) 手机安装 Tailscale 并登录同一账号、打开连接开关（无需与电脑同一 Wi-Fi）")
+            print(f"    2) 手机浏览器 / APK 打开:  https://{ts_ip}:{https_port}")
+            if ts_dns:
+                print(f"       MagicDNS 域名 (备用):  https://{ts_dns}:{https_port}")
+            print(f"    3) 首次使用安装根证书:    {CA_CERT}")
+            print(f"       或手机浏览器打开:      https://{ts_ip}:{https_port}/api/certs/wenhe-ca.crt")
+            print("")
+            print("  【同一局域网兜底】")
+        else:
+            print("  [提示] 未检测到 Tailscale（未安装/未登录/未启动）。")
+            print("         手机不在同一局域网时将无法访问；启动 Tailscale 后重启本服务即可。")
+        for ip in lan:
+            print(f"    同一 Wi-Fi 访问:  https://{ip}:{https_port}")
     if http_port:
-        print(f"  本机浏览器调试 (localhost):     http://localhost:{http_port}")
-        if https_on:
-            print(f"  手机纯网页 (无摄像头兜底):      http://{ips[0] if ips else 'localhost'}:{http_port}")
-    if https_on:
-        print(f"  手机首次使用请安装根证书:       {CA_CERT}")
-        print(f"  (手机浏览器也可直接打开 /api/certs/wenhe-ca.crt 下载)")
+        print(f"  本机浏览器调试 (localhost):  http://localhost:{http_port}")
+        if https_on and ts_ip:
+            print(f"  手机纯网页兜底 (无摄像头):   http://{ts_ip}:{http_port}")
     print("  按 Ctrl+C 停止服务")
-    print("=" * 66)
+    print("=" * 70)
     print("")
 
 
@@ -48,6 +62,9 @@ def main(argv=None):
     ap.add_argument("--no-tts", action="store_true", help="disable server side TTS")
     ap.add_argument("--reset-certs", action="store_true", help="regenerate local CA + server cert")
     args = ap.parse_args(argv)
+
+    os.environ["WENHE_HTTPS_PORT"] = str(args.port if not args.no_https else 0)
+    os.environ["WENHE_HTTP_PORT"] = str(args.http_port or 0)
 
     if args.no_tts:
         from .tts import tts

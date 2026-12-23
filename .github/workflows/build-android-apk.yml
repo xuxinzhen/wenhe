@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: '本机服务地址（HTTPS，例如 https://192.168.1.20:8787）'
+        description: '本机服务地址（HTTPS，Tailscale 地址，例如 https://100.125.195.65:8787）'
         required: true
-        default: 'https://192.168.1.20:8787'
+        default: 'https://100.125.195.65:8787'
   push:
     branches: [main, master]
 
@@ -30,7 +30,7 @@ jobs:
 
       - name: Install dependencies and build web bundle
         env:
-          WENHE_SERVER_URL: ${{ inputs.server_url || 'https://192.168.1.20:8787' }}
+          WENHE_SERVER_URL: ${{ inputs.server_url || 'https://100.125.195.65:8787' }}
         run: |
           npm ci --legacy-peer-deps || npm install --legacy-peer-deps
           npm run build

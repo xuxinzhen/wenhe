@@ -19,6 +19,14 @@ export interface ServerHealth {
   tts: boolean;
   lan_ips: string[];
   https_urls: string[];
+  primary_url?: string | null;
+  tailscale?: {
+    available: boolean;
+    ip: string | null;
+    dns_name: string | null;
+    backend_state: string | null;
+  };
+  tailscale_urls?: string[];
   http_local: string;
   stats: { users: number; coach_sessions: number };
   dist_ready: boolean;
@@ -109,7 +117,7 @@ export async function apiFetch<T>(
   try {
     res = await fetch(path, { ...rest, headers: h });
   } catch {
-    throw new ApiError(0, '无法连接本机服务，请确认电脑端服务已启动且在同一局域网');
+    throw new ApiError(0, '无法连接本机服务：请确认电脑端已启动服务，且手机已打开 Tailscale');
   }
   let data: unknown = null;
   try {

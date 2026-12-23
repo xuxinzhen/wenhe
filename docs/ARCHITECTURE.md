@@ -50,7 +50,7 @@
   手机 Chrome (纯HTML) ──┼─► :8787 HTTPS ── StaticFiles 托管 dist/ (React SPA)                              │
   手机 APK (Capacitor  ──┼─►            ── /api/auth/login   手机号 → HMAC token（30 天）                    │
   WebView 套壳，仅加载   │              ── /api/state        GET/PUT 用户 StoredAppState（SQLite）          │
-   https://<IP>:8787)   │              ── /ws/coach        二进制 JPEG 帧 → MediaPipe Pose → 状态/事件       │
+   https://<Tailscale>:8787) │              ── /ws/coach        二进制 JPEG 帧 → MediaPipe Pose → 状态/事件       │
                         │              ── /api/tts?text=   离线 SAPI 合成 wav（缓存）                       │
   电脑浏览器 localhost ──┼─► :8788 HTTP  ── 同一套 API（localhost 属安全上下文，摄像头可用）                  │
                         │  server/data/wenhe.db（users / user_states / coach_sessions / kv）                │
@@ -75,7 +75,8 @@ server/
 ├─ app.py             # FastAPI：REST + WebSocket + 静态托管 + 启动预热
 ├─ auth.py            # 手机号归一化、HMAC token 签发/校验
 ├─ store.py           # SQLite（WAL 级锁，线程安全）
-├─ certs.py           # cryptography 生成本地 CA + 带 LAN IP SAN 的服务器证书
+├─ certs.py           # cryptography 生成本地 CA + 带 Tailscale/LAN SAN 的服务器证书
+├─ netinfo.py         # Tailscale 地址探测（CLI/网卡回退）+ 其他局域网 IP
 ├─ tts.py             # pyttsx3(SAPI Huihui) 单工作线程合成、裁静音、wav 缓存、预热常用句
 └─ coach/             # 从 wenhe-coach 原型迁移的姿态引擎
    ├─ pose_engine.py  # MediaPipe Pose Landmarker (BlazePose full, VIDEO 模式, CPU)
@@ -126,7 +127,7 @@ server/
 
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|---|---|
-| GET | `/api/health` | 否 | 版本、模型、局域网地址、用户数、dist 是否就绪 |
+| GET | `/api/health` | 否 | 版本、模型、Tailscale 状态、访问地址（Tailscale 优先）、用户数、dist 是否就绪 |
 | POST | `/api/auth/login` | 否 | `{phone}` → `{token, phone, masked, is_new, user}` |
 | GET | `/api/me` | Bearer | 用户信息 + 是否已有状态 + 最近视频陪练记录 |
 | GET | `/api/state` | Bearer | `{state, updated_at}`（无则 state=null） |
@@ -166,7 +167,7 @@ server/
   - 收到 `form / praise / milestone / segment_start`：`new Audio('/api/tts?text=...')` 播放服务端合成语音（若语音包正在报数则顺延 950ms），同时舞台气泡展示长句；
   - `state.reps` 达到目标 → 900ms 后自动 `finishRepStep`；平板 `state.hold >= target` → 600ms 后 `finishPlankStep`；
   - 兜底：**「手动计 1 次」**（本地偏移量叠加，避免与服务端计数互相覆盖）、**「改用语音节奏」**（摄像头失败时无缝降级）、**「视频文件模拟」**（选本地视频 + 起始秒，桌面演示/无摄像头测试走同一条识别链路）；
-  - 非 HTTPS 页面（手机 HTTP 访问）会明确提示原因并引导改用 `https://IP:8787` 或视频模拟。
+  - 非 HTTPS 页面（手机 HTTP 访问）会明确提示原因并引导改用 `https://<Tailscale IP>:8787` 或视频模拟。
 - 退出/切步骤时 hook 清理：发送 `finish`、停止 MediaStream、关闭 WS；服务端把该组写入 `coach_sessions`。
 
 ### 5.2 服务端会话（`server/coach/session.py`）
@@ -194,26 +195,35 @@ server/
 
 ---
 
-## 6. HTTPS 与 APK 套壳
+## 6. 网络访问（Tailscale 优先）、HTTPS 与 APK 套壳
+
+### 6.0 为什么是 Tailscale
+
+实际使用场景：电脑在清华校园网（NAT 后面，`183.173.x.x` 这类地址手机用蜂窝网络不可达），手机和电脑不在同一局域网；两端都装了 Tailscale。因此网络层采用 **Tailscale 优先**：
+
+- `server/netinfo.py`：`tailscale_info()` 先调 `tailscale ip -4` / `tailscale status --json`（取 `TailscaleIPs` 与 `DNSName`，即 MagicDNS 名 `xxz.taild7b688.ts.net`），CLI 不可用时回退到 psutil 扫网卡找 `100.64.0.0/10` 地址；`other_lan_ips()` 取其余局域网地址；`all_ips()` 把 Tailscale IP 排第一。
+- 服务监听 `0.0.0.0`，天然覆盖 Tailscale 虚拟网卡，无需额外端口转发或公网 IP。
+- 手机端安装 Tailscale、登录同一账号并打开连接开关后，直接用 `https://100.125.195.65:8787`（或 MagicDNS 域名）访问；校园网 Wi-Fi 切换、手机切 4G/5G 都不影响。
+- Tailscale 隧道本身是 WireGuard 加密，但**应用层仍用 HTTPS**：因为浏览器/WebView 只在安全上下文暴露摄像头 API（见 6.1）。
 
 ### 6.1 为什么必须 HTTPS
 
-浏览器/WebView 只在**安全上下文**（`https://` 或 `localhost`）暴露 `navigator.mediaDevices.getUserMedia`。手机通过 `http://192.168.x.x:8787` 打开页面时摄像头 API 不存在，所以服务端默认同时开：
+浏览器/WebView 只在**安全上下文**（`https://` 或 `localhost`）暴露 `navigator.mediaDevices.getUserMedia`。手机通过 `http://<IP>:8787` 打开页面时摄像头 API 不存在，所以服务端默认同时开：
 
-- `https://<IP>:8787`（摄像头可用，主入口）
+- `https://<Tailscale IP / MagicDNS / 局域网 IP>:8787`（摄像头可用，主入口）
 - `http://<IP>:8788`（HTTP 兜底 / 本机 localhost 调试）
 
-`server/certs.py` 首次启动自动生成：本地 CA（`wenhe-ca.crt`，10 年）+ 由 CA 签发的服务器证书（SAN 含 `localhost`、`127.0.0.1`、所有局域网网卡 IP）。LAN IP 变化时自动重签服务器证书，CA 不变。
+`server/certs.py` 首次启动自动生成：本地 CA（`wenhe-ca.crt`，10 年）+ 由 CA 签发的服务器证书（SAN 含 `localhost`、Tailscale IP、MagicDNS 域名、`127.0.0.1`、所有局域网网卡 IP）。地址变化时自动重签服务器证书，CA 不变；若某次启动时 Tailscale 暂时未运行，会保留 `san.txt` 里上一次的 Tailscale SAN，避免证书来回重签。`/api/health` 返回 `tailscale` 状态、`primary_url`、`tailscale_urls` 与按 Tailscale 优先排序的 `https_urls`。
 
 ### 6.2 APK 套壳
 
-- `capacitor.config.ts`：`server.url = process.env.WENHE_SERVER_URL || 'https://192.168.1.20:8787'`、`cleartext: true`、`allowMixedContent: true`。APK 启动后 WebView 直接加载本机服务地址，页面、接口、WebSocket 全部来自电脑。
+- `capacitor.config.ts`：`server.url = process.env.WENHE_SERVER_URL || 'https://100.125.195.65:8787'`（本机 Tailscale IP）、`cleartext: true`、`allowMixedContent: true`。APK 启动后 WebView 直接加载本机服务地址，页面、接口、WebSocket 全部来自电脑。
 - `AndroidManifest.xml`：新增 `CAMERA` 权限、`usesCleartextTraffic="true"`、`networkSecurityConfig`。
 - `res/xml/network_security_config.xml`：信任 `system` + `user` 证书（手机安装 `wenhe-ca.crt` 后 WebView 即信任本机 HTTPS）。
 - 构建：
   ```bash
   npm run build
-  # Windows PowerShell: $env:WENHE_SERVER_URL="https://192.168.1.20:8787"
+  # Windows PowerShell: $env:WENHE_SERVER_URL="https://100.125.195.65:8787"
   npx cap sync android
   cd android && ./gradlew assembleDebug
   ```
@@ -222,10 +232,11 @@ server/
 
 ### 6.3 手机端一次性准备
 
-1. 手机与电脑连同一 Wi-Fi；启动 `start-wenhe.bat`，记下打印的 `https://<电脑IP>:8787`（多网卡时优先选 WLAN 那个）。
-2. 手机浏览器打开该地址 → 下载并安装 `wenhe-ca.crt`（设置 → 安全 → 安装 CA 证书）。
-3. 重新打开地址 → 输入手机号 → 进入 → 三件套「开始视频陪练」。
-4. 想用 APK：把 CI 产出的 APK 装上即可（APK 里的地址在打包时由 `WENHE_SERVER_URL` 决定）。
+1. 手机安装 **Tailscale**，登录与电脑相同的账号，打开连接开关；电脑端 Tailscale 保持运行，启动 `start-wenhe.bat`，记下打印的 `https://<Tailscale IP>:8787`（MagicDNS 域名也可用）。
+2. 手机浏览器打开 `https://<Tailscale IP>:8787/api/certs/wenhe-ca.crt` → 下载并安装 `wenhe-ca.crt`（设置 → 安全 → 安装 CA 证书）。
+3. 重新打开 `https://<Tailscale IP>:8787` → 输入手机号 → 进入 → 三件套「开始视频陪练」。登录页底部会显示 `Tailscale 已连接 · 100.x` 或未连接提示。
+4. 想用 APK：把 CI 产出的 APK 装上即可（APK 里的地址在打包时由 `WENHE_SERVER_URL` 决定，默认即本机 Tailscale IP）。
+5. 同一 Wi-Fi 下也可用局域网地址兜底（Tailscale 未开时），但跨网络必须开 Tailscale。
 
 ---
 
