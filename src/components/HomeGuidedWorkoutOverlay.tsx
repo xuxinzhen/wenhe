@@ -1001,13 +1001,23 @@ export function HomeGuidedWorkoutOverlay({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#07090C] text-[#F4F6F8] flex flex-col pt-safe-header pb-safe"
+      className={
+        immersiveVideo
+          ? 'fixed inset-0 z-50 bg-black text-[#F4F6F8] overflow-hidden'
+          : 'fixed inset-0 z-50 bg-[#07090C] text-[#F4F6F8] flex flex-col pt-safe-header pb-safe'
+      }
       role="dialog"
       aria-modal="true"
       aria-label="晚间居家三件套音效跟练"
     >
       {/* Top Minimal Control Bar */}
-      <header className="px-4 h-14 flex items-center justify-between gap-2 border-b border-white/8 shrink-0">
+      <header
+        className={
+          immersiveVideo
+            ? 'absolute top-0 inset-x-0 z-30 pt-safe-header px-3 pb-3 bg-gradient-to-b from-black/85 via-black/45 to-transparent flex items-center justify-between gap-2'
+            : 'px-4 h-14 flex items-center justify-between gap-2 border-b border-white/8 shrink-0'
+        }
+      >
         <button
           type="button"
           onClick={() => {
@@ -1018,19 +1028,35 @@ export function HomeGuidedWorkoutOverlay({
               setConfirmExit(true);
             }
           }}
-          className="min-h-11 min-w-11 px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] flex items-center justify-center text-[#D3DCE6]"
+          className={`min-h-11 min-w-11 px-2.5 rounded-xl flex items-center justify-center ${
+            immersiveVideo
+              ? 'bg-black/45 border border-white/20 text-white backdrop-blur-md'
+              : 'bg-white/[0.06] hover:bg-white/[0.1] text-[#D3DCE6]'
+          }`}
           aria-label="退出跟练"
         >
           <X className="w-5 h-5" />
         </button>
 
         <div className="text-center min-w-0">
-          <p className="text-sm font-semibold text-[#F4F6F8] truncate">
+          <p
+            className={`text-sm font-semibold text-[#F4F6F8] truncate ${
+              immersiveVideo ? 'drop-shadow' : ''
+            }`}
+          >
             晚间居家三件套
           </p>
-          <p className="text-xs text-[#8E98A8] tabular-nums">
+          <p
+            className={`text-xs tabular-nums ${
+              immersiveVideo
+                ? 'text-[#E4EAF1] drop-shadow'
+                : 'text-[#8E98A8]'
+            }`}
+          >
             {videoMode
-              ? '视频陪练 · 实时识别'
+              ? isPaused
+                ? '已暂停 · 视频陪练'
+                : '视频陪练 · 实时识别'
               : voiceOn
               ? '免看屏语音陪练'
               : '静音跟练'}{' '}
@@ -1051,7 +1077,11 @@ export function HomeGuidedWorkoutOverlay({
                     : 'normal'
                 )
               }
-              className="min-h-10 px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-xs font-medium text-[#D3DCE6] whitespace-nowrap"
+              className={`min-h-10 px-2.5 rounded-xl text-xs font-medium whitespace-nowrap ${
+                immersiveVideo
+                  ? 'bg-black/45 border border-white/20 text-white backdrop-blur-md'
+                  : 'bg-white/[0.06] hover:bg-white/[0.1] text-[#D3DCE6]'
+              }`}
             >
               {PACE_LABEL[paceMode]}
             </button>
@@ -1061,7 +1091,9 @@ export function HomeGuidedWorkoutOverlay({
             onClick={() => setMuted((m) => !m)}
             className={`min-h-11 min-w-11 rounded-xl flex items-center justify-center border transition-colors ${
               muted
-                ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                ? 'bg-rose-500/20 border-rose-500/45 text-rose-200'
+                : immersiveVideo
+                ? 'bg-black/45 border-white/20 text-[#C8F53B] backdrop-blur-md'
                 : 'bg-white/[0.06] border-white/10 text-[#C8F53B]'
             }`}
             aria-label={muted ? '取消静音' : '静音'}
@@ -1075,7 +1107,8 @@ export function HomeGuidedWorkoutOverlay({
         </div>
       </header>
 
-      {/* Overall 3-Exercise Step Progress Bar */}
+      {/* Overall 3-Exercise Step Progress Bar (hidden while camera fills the screen) */}
+      {!immersiveVideo && (
       <div className="px-4 pt-3 shrink-0">
         <div className="grid grid-cols-3 gap-1.5">
           {(['pushup', 'wall-crunch', 'plank'] as const).map((exId, idx) => {
@@ -1110,12 +1143,13 @@ export function HomeGuidedWorkoutOverlay({
           })}
         </div>
       </div>
+      )}
 
       {/* Main Content Body */}
       <div
         className={
           immersiveVideo
-            ? 'flex-1 min-h-0 overflow-hidden px-3 py-2 flex flex-col gap-2 max-w-xl w-full mx-auto'
+            ? 'absolute inset-0 z-0'
             : 'flex-1 overflow-y-auto px-4 py-4 flex flex-col justify-between gap-4 max-w-xl w-full mx-auto'
         }
       >
@@ -1481,8 +1515,15 @@ export function HomeGuidedWorkoutOverlay({
             </div>
             )}
 
-            {/* Bottom Thumb Controls */}
-            <div className="grid grid-cols-2 gap-3 shrink-0">
+            {/* Bottom Thumb Controls (floating over the camera in immersive mode) */}
+            <div
+              className={
+                immersiveVideo
+                  ? 'absolute bottom-0 inset-x-0 z-30 px-3 pb-[calc(env(safe-area-inset-bottom)+10px)] pt-8 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex justify-center'
+                  : 'grid grid-cols-2 gap-3 shrink-0'
+              }
+            >
+              <div className={immersiveVideo ? 'grid grid-cols-2 gap-2.5 w-full max-w-xl' : 'contents'}>
               {phase === 'rest' ? (
                 <>
                   <button
@@ -1583,6 +1624,7 @@ export function HomeGuidedWorkoutOverlay({
                   )}
                 </>
               )}
+              </div>
             </div>
           </>
         )}
