@@ -154,6 +154,12 @@ export interface StrengthLogEntry {
   updatedAt: number;
 }
 
+export interface DailyWeightEntry {
+  dateKey: string; // YYYY-MM-DD local date
+  weightKg: number;
+  updatedAt: number;
+}
+
 export interface StoredAppState {
   version: number;
   records: WorkoutRecord[];
@@ -164,6 +170,7 @@ export interface StoredAppState {
   strengthLogs: StrengthLogEntry[];
   customExercises: ExerciseSpec[];
   activeSplitId: string | null;
+  dailyWeights?: Record<string, DailyWeightEntry>;
 }
 
 export interface TrainingPlan {

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import os
 import queue
+import sys
 import threading
 import wave
 from typing import Optional
@@ -67,7 +68,7 @@ class TtsService:
     def __init__(self, cache_dir: str = CACHE_DIR):
         self.cache_dir = cache_dir
         os.makedirs(cache_dir, exist_ok=True)
-        self.enabled = True
+        self.enabled = sys.platform == "win32"
         self._q: "queue.Queue" = queue.Queue()
         self._events: dict = {}
         self._lock = threading.Lock()

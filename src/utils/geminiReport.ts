@@ -3,6 +3,7 @@ import type {
   ChallengeCalibration,
   ChallengeDayProgress,
   ChallengeDaySpec,
+  DailyWeightEntry,
   StrengthLogEntry,
   WorkoutRecord,
 } from '../types';
@@ -88,6 +89,7 @@ export interface BuildGeminiReportParams {
   streakDays: number;
   focuses: GeminiAnalysisFocus[];
   includedPhotos: BodyPhotoEntry[];
+  dailyWeights?: Record<string, DailyWeightEntry>;
   userNote?: string;
 }
 
@@ -174,6 +176,7 @@ export function buildGeminiTrainingReport(
     streakDays,
     focuses,
     includedPhotos,
+    dailyWeights = {},
     userNote,
   } = params;
 
@@ -235,11 +238,16 @@ export function buildGeminiTrainingReport(
     };
   });
 
+  const filteredWeights = Object.values(dailyWeights)
+    .filter((w) => inRange(w.dateKey))
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
   // Collect all active dates in range (newest first)
   const dateSet = new Set<string>();
   for (const r of filteredPlanks) dateSet.add(r.dateKey);
   for (const l of filteredStrength) dateSet.add(l.dateKey);
   for (const c of completedInRange) dateSet.add(c.dateKey);
+  for (const w of filteredWeights) dateSet.add(w.dateKey);
   for (const p of chronologicalPhotos) {
     if (inRange(p.dateKey)) dateSet.add(p.dateKey);
   }
@@ -344,6 +352,18 @@ export function buildGeminiTrainingReport(
   lines.push(
     `- 公园/居家综合力量：周期内共完成 ${totalRangeStrengthSets} 组（覆盖 ${exerciseAgg.size} 个动作）`
   );
+  if (filteredWeights.length > 0) {
+    const firstW = filteredWeights[0];
+    const lastW = filteredWeights[filteredWeights.length - 1];
+    const diff = Math.round((lastW.weightKg - firstW.weightKg) * 100) / 100;
+    const diffText =
+      filteredWeights.length >= 2
+        ? `（${firstW.dateKey} ${firstW.weightKg} kg → ${lastW.dateKey} ${lastW.weightKg} kg，变化 ${
+            diff > 0 ? `+${diff}` : `${diff}`
+          } kg）`
+        : `（${lastW.dateKey}：${lastW.weightKg} kg）`;
+    lines.push(`- 体重记录：周期内共 ${filteredWeights.length} 天${diffText}`);
+  }
   if (packagedPhotos.length > 0) {
     const first = packagedPhotos[0];
     const last = packagedPhotos[packagedPhotos.length - 1];
@@ -431,6 +451,11 @@ export function buildGeminiTrainingReport(
         );
       }
 
+      const dayWeight = dailyWeights[dk];
+      if (dayWeight) {
+        lines.push(`- [体重记录] ${dayWeight.weightKg} kg`);
+      }
+
       const dayPhotos = packagedPhotos.filter((p) => p.photo.dateKey === dk);
       for (const ph of dayPhotos) {
         lines.push(
@@ -507,6 +532,7 @@ export function buildGeminiTrainingReport(
       dateKey: p.photo.dateKey,
       note: p.photo.note ?? '',
     })),
+    dailyWeights: filteredWeights,
     plankRecords: filteredPlanks,
     strengthLogs: filteredStrength,
     exercisePBs,

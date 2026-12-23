@@ -91,6 +91,20 @@ class CoachSession:
             if self.an is not None:
                 self.an.set_scale(self.scale)
 
+    def reset(self):
+        """Reset analyzer counters & segments (e.g., framing -> active) while keeping MediaPipe warm."""
+        with self._lock:
+            self.t0 = None
+            self.last_t = None
+            self.an = None
+            self.total_reps = 0
+            self.hold_total = 0.0
+            self.last_form = None
+            self.last_state = {}
+            self.events_all = []
+            self.ready = False
+            self.finished = False
+
     def _ensure_analyzer(self):
         if self.an is None:
             self.an = Analyzer(cfg=scaled_cfg(self.fps_ema, self.expected), fps=self.fps_ema,

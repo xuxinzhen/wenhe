@@ -13,6 +13,7 @@ import type {
   ChallengeCalibration,
   ChallengeDayProgress,
   ChallengeDaySpec,
+  DailyWeightEntry,
   StrengthLogEntry,
   WorkoutRecord,
 } from '../types';
@@ -36,6 +37,7 @@ interface GeminiReportSheetProps {
   records: WorkoutRecord[];
   strengthLogs: StrengthLogEntry[];
   bodyPhotos: BodyPhotoEntry[];
+  dailyWeights?: Record<string, DailyWeightEntry>;
   challengeDays: ChallengeDaySpec[];
   challengeProgress: Record<number, ChallengeDayProgress>;
   calibration: ChallengeCalibration;
@@ -59,6 +61,7 @@ export function GeminiReportSheet({
   records,
   strengthLogs,
   bodyPhotos,
+  dailyWeights,
   challengeDays,
   challengeProgress,
   calibration,
@@ -123,6 +126,7 @@ export function GeminiReportSheet({
         streakDays,
         focuses,
         includedPhotos,
+        dailyWeights,
         userNote,
       }),
     [
@@ -138,6 +142,7 @@ export function GeminiReportSheet({
       streakDays,
       focuses,
       includedPhotos,
+      dailyWeights,
       userNote,
     ]
   );

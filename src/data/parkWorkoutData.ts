@@ -144,7 +144,7 @@ export const BUILTIN_EXERCISES: ExerciseSpec[] = [
   {
     id: 'barbell-calf-100',
     name: '100斤竖轨杠铃站姿提踵',
-    shortName: '100斤杠铃提踵',
+    shortName: '100斤杠铃提踵（踮脚）',
     category: 'barbell',
     equipment: '公园100斤竖轨固定架',
     metricType: 'weight_reps',

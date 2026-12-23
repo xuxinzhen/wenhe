@@ -744,6 +744,38 @@ export default function App() {
     setToastMessage('已删除该条平板记录');
   };
 
+  const handleSaveDailyWeight = (dateKey: string, weightKg: number) => {
+    const rounded = Math.round(weightKg * 100) / 100;
+    if (!Number.isFinite(rounded) || rounded < 20 || rounded > 300) {
+      setToastMessage('体重数值需在 20 ~ 300 kg 之间');
+      return;
+    }
+    setAppState((prev) => ({
+      ...prev,
+      dailyWeights: {
+        ...(prev.dailyWeights ?? {}),
+        [dateKey]: {
+          dateKey,
+          weightKg: rounded,
+          updatedAt: Date.now(),
+        },
+      },
+    }));
+    setToastMessage(`已记录 ${dateKey} 体重：${rounded} kg`);
+  };
+
+  const handleDeleteDailyWeight = (dateKey: string) => {
+    setAppState((prev) => {
+      const nextWeights = { ...(prev.dailyWeights ?? {}) };
+      delete nextWeights[dateKey];
+      return {
+        ...prev,
+        dailyWeights: nextWeights,
+      };
+    });
+    setToastMessage(`已清除 ${dateKey} 体重记录`);
+  };
+
   const handleAddBodyPhotos = async (
     dateKey: string,
     files: File[],
@@ -770,13 +802,14 @@ export default function App() {
         // Skip unreadable files
       }
     }
+
     if (added.length > 0) {
       setBodyPhotos((prev) =>
         [...added, ...prev].sort((a, b) => b.createdAt - a.createdAt)
       );
-      setToastMessage(`已为 ${dateKey} 导入 ${added.length} 张身材打卡照`);
+      setToastMessage(`已为 ${dateKey} 保存 ${added.length} 张身材打卡照`);
     } else {
-      setToastMessage('图片读取失败，请尝试重新选择照片');
+      setToastMessage('图片读取失败，请尝试重新拍照或选择照片');
     }
   };
 
@@ -986,6 +1019,7 @@ export default function App() {
               records={appState.records}
               strengthLogs={appState.strengthLogs}
               bodyPhotos={bodyPhotos}
+              dailyWeights={appState.dailyWeights ?? {}}
               exercisePBs={exercisePBs}
               personalBestSec={personalBestSec}
               totalSeconds={totalSeconds}
@@ -999,6 +1033,8 @@ export default function App() {
               onCompleteRestDay={handleCompleteRestDay}
               onAddBodyPhotos={handleAddBodyPhotos}
               onDeleteBodyPhoto={handleDeleteBodyPhoto}
+              onSaveDailyWeight={handleSaveDailyWeight}
+              onDeleteDailyWeight={handleDeleteDailyWeight}
               onDeleteRecord={handleDeleteRecord}
               onDeleteStrengthLog={handleDeleteStrengthLog}
               onResetAllData={handleResetAllData}

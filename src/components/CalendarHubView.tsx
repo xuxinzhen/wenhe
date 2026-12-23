@@ -14,9 +14,11 @@ import {
   ImagePlus,
   LayoutGrid,
   Minus,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
+  Scale,
   SlidersHorizontal,
   Sparkles,
   Timer,
@@ -31,6 +33,7 @@ import type {
   ChallengeCalibration,
   ChallengeDayProgress,
   ChallengeDaySpec,
+  DailyWeightEntry,
   StrengthLogEntry,
   WorkoutRecord,
   WorkoutSessionConfig,
@@ -53,6 +56,7 @@ import {
   parseDateKey,
 } from '../utils/storage';
 import { audioCoach } from '../utils/audioCoach';
+import { BodyPhotoCameraModal } from './BodyPhotoCameraModal';
 import { GeminiReportSheet } from './GeminiReportSheet';
 import type { GeminiReportRange } from '../utils/geminiReport';
 
@@ -63,6 +67,7 @@ interface CalendarHubViewProps {
   records: WorkoutRecord[];
   strengthLogs: StrengthLogEntry[];
   bodyPhotos: BodyPhotoEntry[];
+  dailyWeights: Record<string, DailyWeightEntry>;
   exercisePBs: ExercisePB[];
   personalBestSec: number;
   totalSeconds: number;
@@ -80,6 +85,8 @@ interface CalendarHubViewProps {
     note?: string
   ) => Promise<void>;
   onDeleteBodyPhoto: (photoId: string) => Promise<void>;
+  onSaveDailyWeight: (dateKey: string, weightKg: number) => void;
+  onDeleteDailyWeight: (dateKey: string) => void;
   onDeleteRecord: (id: string) => void;
   onDeleteStrengthLog: (id: string) => void;
   onResetAllData: () => void;
@@ -100,6 +107,7 @@ export function CalendarHubView({
   records,
   strengthLogs,
   bodyPhotos,
+  dailyWeights,
   exercisePBs,
   personalBestSec,
   totalSeconds,
@@ -113,6 +121,8 @@ export function CalendarHubView({
   onCompleteRestDay,
   onAddBodyPhotos,
   onDeleteBodyPhoto,
+  onSaveDailyWeight,
+  onDeleteDailyWeight,
   onDeleteRecord,
   onDeleteStrengthLog,
   onResetAllData,
@@ -140,16 +150,43 @@ export function CalendarHubView({
   const [confirmReset, setConfirmReset] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Body progress photo importer & lightbox states
+  // Body progress photo importer, live camera modal & weight editor states
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [photoNoteInput, setPhotoNoteInput] = useState('');
   const [importingPhotos, setImportingPhotos] = useState(false);
-  const [lightboxPhoto, setLightboxPhoto] = useState<BodyPhotoEntry | null>(null);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [editingWeight, setEditingWeight] = useState(false);
+  const [weightDraft, setWeightDraft] = useState('');
+  const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
 
   // Gemini Pro report export sheet
   const [geminiSheetOpen, setGeminiSheetOpen] = useState(false);
   const [geminiInitialRange, setGeminiInitialRange] =
     useState<GeminiReportRange>('7d');
+
+  const lightboxPhoto = useMemo(
+    () => (lightboxPhotoId ? bodyPhotos.find((p) => p.id === lightboxPhotoId) ?? null : null),
+    [bodyPhotos, lightboxPhotoId]
+  );
+
+  const selectedDateWeight = dailyWeights[selectedDateKey];
+
+  const previousWeightEntry = useMemo(() => {
+    const earlier = Object.values(dailyWeights)
+      .filter((w) => w.dateKey < selectedDateKey)
+      .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+    return earlier[0] ?? null;
+  }, [dailyWeights, selectedDateKey]);
+
+  const weightDeltaKg =
+    selectedDateWeight && previousWeightEntry
+      ? Math.round((selectedDateWeight.weightKg - previousWeightEntry.weightKg) * 100) / 100
+      : null;
+
+  useEffect(() => {
+    setEditingWeight(false);
+    setWeightDraft('');
+  }, [selectedDateKey]);
 
   const openGeminiReport = (preferredRange: GeminiReportRange) => {
     setGeminiInitialRange(preferredRange);
@@ -216,11 +253,7 @@ export function CalendarHubView({
     [bodyPhotos]
   );
 
-  const handlePhotoFilesPicked = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
+  const processIncomingPhotos = async (files: File[]) => {
     if (files.length === 0) return;
     setImportingPhotos(true);
     try {
@@ -229,6 +262,22 @@ export function CalendarHubView({
     } finally {
       setImportingPhotos(false);
     }
+  };
+
+  const handlePhotoFilesPicked = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    await processIncomingPhotos(files);
+  };
+
+  const handleCommitManualWeight = () => {
+    const val = Number(weightDraft.trim().replace(',', '.'));
+    if (!Number.isFinite(val) || val < 20 || val > 300) return;
+    onSaveDailyWeight(selectedDateKey, val);
+    setEditingWeight(false);
+    setWeightDraft('');
   };
 
   const completedCount = Object.keys(challengeProgress).length;
@@ -573,6 +622,7 @@ export function CalendarHubView({
                 const dayPlanks = recordsByDate.get(dk) ?? [];
                 const dayStrengths = strengthByDate.get(dk) ?? [];
                 const dayPhotosCount = photosByDate.get(dk)?.length ?? 0;
+                const dayWeight = dailyWeights[dk];
                 const daySetsCount = dayStrengths.reduce(
                   (sum, l) => sum + l.sets.length,
                   0
@@ -582,7 +632,8 @@ export function CalendarHubView({
                   Boolean(completedChallenge) ||
                   hasPlankRec ||
                   daySetsCount > 0 ||
-                  dayPhotosCount > 0;
+                  dayPhotosCount > 0 ||
+                  Boolean(dayWeight);
 
                 return (
                   <button
@@ -602,11 +653,21 @@ export function CalendarHubView({
                         : 'bg-[#0F1319] border-white/5 text-[#9AA5B4] hover:bg-[#181D26]'
                     }`}
                   >
-                    {dayPhotosCount > 0 && (
-                      <span
-                        aria-label={`有 ${dayPhotosCount} 张身材照片`}
-                        className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#A78BFA]"
-                      />
+                    {(dayPhotosCount > 0 || dayWeight) && (
+                      <span className="absolute top-1 right-1 flex items-center gap-0.5">
+                        {dayWeight && (
+                          <span
+                            aria-label={`体重 ${dayWeight.weightKg} kg`}
+                            className="w-1.5 h-1.5 rounded-full bg-[#34D399]"
+                          />
+                        )}
+                        {dayPhotosCount > 0 && (
+                          <span
+                            aria-label={`有 ${dayPhotosCount} 张身材照片`}
+                            className="w-1.5 h-1.5 rounded-full bg-[#A78BFA]"
+                          />
+                        )}
+                      </span>
                     )}
                     <span
                       className={`text-xs font-semibold tabular-nums leading-none ${
@@ -642,6 +703,10 @@ export function CalendarHubView({
                       {daySetsCount > 0 ? (
                         <span className="text-[9px] font-semibold text-[#F59E0B] tabular-nums leading-none">
                           {daySetsCount}组
+                        </span>
+                      ) : dayWeight ? (
+                        <span className="text-[9px] font-semibold text-[#34D399] tabular-nums leading-none">
+                          {dayWeight.weightKg.toFixed(1)}k
                         </span>
                       ) : (
                         <span className="h-2" />
@@ -934,9 +999,9 @@ export function CalendarHubView({
               </div>
             )}
 
-            {/* 4) Body Progress Photos on Selected Date */}
+            {/* 4) Body Progress Photos & Manual Daily Weight on Selected Date */}
             <div className="rounded-2xl bg-[#0F1319] border border-white/8 p-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-[#F4F6F8] flex items-center gap-1.5">
                   <Camera className="w-3.5 h-3.5 text-[#A78BFA]" />
                   <span>
@@ -953,22 +1018,144 @@ export function CalendarHubView({
                   onChange={(e) => void handlePhotoFilesPicked(e)}
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  disabled={importingPhotos}
-                  onClick={() => photoInputRef.current?.click()}
-                  className="min-h-9 px-3 rounded-lg bg-[#A78BFA]/15 border border-[#A78BFA]/45 hover:bg-[#A78BFA] text-[#A78BFA] hover:text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-50"
-                >
-                  <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                  <span>{importingPhotos ? '压缩保存中…' : '导入身材照片'}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={importingPhotos}
+                    onClick={() => setCameraModalOpen(true)}
+                    className="min-h-10 px-3 rounded-xl bg-[#C8F53B] hover:bg-[#d6fc59] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-50"
+                  >
+                    <Camera className="w-3.5 h-3.5 shrink-0" />
+                    <span>拍照打卡</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={importingPhotos}
+                    onClick={() => photoInputRef.current?.click()}
+                    className="min-h-10 px-3 rounded-xl bg-[#A78BFA]/15 border border-[#A78BFA]/45 hover:bg-[#A78BFA] text-[#A78BFA] hover:text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-50"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                    <span>{importingPhotos ? '保存中…' : '导入照片'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Manual Daily Body Weight Strip */}
+              <div className="rounded-xl bg-[#14181F] border border-white/8 px-3 py-2.5">
+                {editingWeight ? (
+                  <div className="flex items-center gap-2">
+                    <Scale className="w-4 h-4 text-[#34D399] shrink-0" />
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.05"
+                      min="20"
+                      max="300"
+                      value={weightDraft}
+                      onChange={(e) => setWeightDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleCommitManualWeight();
+                      }}
+                      placeholder="例如 69.75"
+                      className="min-h-9 w-28 px-2.5 rounded-lg bg-[#0B0D10] border border-[#34D399]/50 text-sm font-semibold text-[#F4F6F8] tabular-nums focus:outline-none"
+                    />
+                    <span className="text-xs text-[#8E98A8]">kg</span>
+                    <button
+                      type="button"
+                      onClick={handleCommitManualWeight}
+                      className="min-h-9 px-3 rounded-lg bg-[#34D399] text-[#0B0D10] text-xs font-bold whitespace-nowrap ml-auto"
+                    >
+                      保存
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingWeight(false)}
+                      className="min-h-9 px-2.5 rounded-lg bg-[#1C222B] text-xs text-[#D3DCE6] whitespace-nowrap"
+                    >
+                      取消
+                    </button>
+                  </div>
+                ) : selectedDateWeight ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-[#34D399]/12 text-[#34D399] flex items-center justify-center shrink-0">
+                        <Scale className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-baseline gap-1.5 flex-wrap">
+                          <span className="font-timer text-xl font-bold text-[#34D399] tabular-nums leading-none">
+                            {selectedDateWeight.weightKg.toFixed(2).replace(/\.?0+$/, '')}
+                          </span>
+                          <span className="text-xs font-semibold text-[#34D399]/80">
+                            kg
+                          </span>
+                          {weightDeltaKg !== null && (
+                            <span
+                              className={`text-[11px] font-medium tabular-nums ${
+                                weightDeltaKg <= 0 ? 'text-[#C8F53B]' : 'text-[#F59E0B]'
+                              }`}
+                            >
+                              {weightDeltaKg > 0 ? `+${weightDeltaKg}` : `${weightDeltaKg}`} kg
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#8E98A8] mt-0.5 truncate">
+                          当日体重记录
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWeightDraft(String(selectedDateWeight.weightKg));
+                          setEditingWeight(true);
+                        }}
+                        aria-label="修改当日体重"
+                        className="min-h-9 min-w-9 rounded-lg text-[#9AA5B4] hover:text-[#F4F6F8] hover:bg-white/[0.06] flex items-center justify-center"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteDailyWeight(selectedDateKey)}
+                        aria-label="清除当日体重"
+                        className="min-h-9 min-w-9 rounded-lg text-[#9AA5B4] hover:text-[#F25F5C] hover:bg-[#F25F5C]/10 flex items-center justify-center"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Scale className="w-4 h-4 text-[#667182] shrink-0" />
+                      <p className="text-[11px] text-[#8E98A8] truncate">
+                        当日体重暂未记录
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWeightDraft(
+                          previousWeightEntry ? String(previousWeightEntry.weightKg) : ''
+                        );
+                        setEditingWeight(true);
+                      }}
+                      className="min-h-8 px-3 rounded-lg bg-[#34D399]/15 border border-[#34D399]/40 hover:bg-[#34D399] text-[#34D399] hover:text-[#0B0D10] text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      输入体重
+                    </button>
+                  </div>
+                )}
               </div>
 
               <input
                 type="text"
                 value={photoNoteInput}
                 onChange={(e) => setPhotoNoteInput(e.target.value)}
-                placeholder="导入前可先写备注（如：晨起空腹 70kg / 练后背阔充血）"
+                placeholder="拍照/导入前可先写备注（如：晨起空腹 / 练后背阔充血）"
                 className="w-full min-h-9 px-3 rounded-xl bg-[#14181F] border border-white/8 text-xs text-[#F4F6F8] placeholder:text-[#667182] focus:outline-none focus:border-[#A78BFA]"
               />
 
@@ -981,7 +1168,7 @@ export function CalendarHubView({
                     >
                       <button
                         type="button"
-                        onClick={() => setLightboxPhoto(photo)}
+                        onClick={() => setLightboxPhotoId(photo.id)}
                         className="block w-full aspect-[3/4] overflow-hidden"
                       >
                         <img
@@ -993,7 +1180,7 @@ export function CalendarHubView({
                       <button
                         type="button"
                         onClick={() => void onDeleteBodyPhoto(photo.id)}
-                        aria-label="删除这张身材照片"
+                        aria-label="删除这张打卡照片"
                         className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/75 text-[#E2E8F0] hover:text-[#F25F5C] flex items-center justify-center"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1008,7 +1195,7 @@ export function CalendarHubView({
                 </div>
               ) : (
                 <p className="text-[11px] text-[#8E98A8] leading-relaxed">
-                  不定期存入正面/背面身材照（本地离线压缩存储），导出给 Gemini 时会自动打包进去对比训练成效。
+                  支持直接调起摄像头拍照或从相册批量导入身材照（本地离线压缩存储），导出给 Gemini 时会自动连同体重记录一起打包对比训练成效。
                 </p>
               )}
             </div>
@@ -1017,7 +1204,8 @@ export function CalendarHubView({
             {dateScheduledItems.length === 0 &&
             datePlankRecords.length === 0 &&
             dateStrengthLogs.length === 0 &&
-            datePhotos.length === 0 ? (
+            datePhotos.length === 0 &&
+            !selectedDateWeight ? (
               <div className="py-7 px-4 text-center rounded-2xl bg-[#0F1319] border border-white/6">
                 <p className="text-sm font-medium text-[#D3DCE6]">该日暂无训练记录</p>
                 <p className="text-xs text-[#8E98A8] mt-1">
@@ -1594,7 +1782,7 @@ export function CalendarHubView({
                   <button
                     key={photo.id}
                     type="button"
-                    onClick={() => setLightboxPhoto(photo)}
+                    onClick={() => setLightboxPhotoId(photo.id)}
                     className="rounded-2xl overflow-hidden bg-[#0F1319] border border-white/10 text-left group"
                   >
                     <div className="aspect-[3/4] bg-[#0B0D10] overflow-hidden">
@@ -1608,6 +1796,11 @@ export function CalendarHubView({
                       <p className="text-[11px] font-bold text-[#A78BFA]">{tag}</p>
                       <p className="text-xs font-semibold text-[#F4F6F8] tabular-nums mt-0.5">
                         {photo.dateKey}
+                        {dailyWeights[photo.dateKey] && (
+                          <span className="ml-1.5 text-[#34D399]">
+                            {dailyWeights[photo.dateKey].weightKg} kg
+                          </span>
+                        )}
                       </p>
                       {photo.note && (
                         <p className="text-[11px] text-[#8E98A8] truncate mt-0.5">
@@ -1933,6 +2126,7 @@ export function CalendarHubView({
         records={records}
         strengthLogs={strengthLogs}
         bodyPhotos={bodyPhotos}
+        dailyWeights={dailyWeights}
         challengeDays={challengeDays}
         challengeProgress={challengeProgress}
         calibration={calibration}
@@ -1942,30 +2136,47 @@ export function CalendarHubView({
         onClose={() => setGeminiSheetOpen(false)}
       />
 
+      {/* Live Camera Capture Modal for Body & Weighing Scale Photos */}
+      <BodyPhotoCameraModal
+        open={cameraModalOpen}
+        dateLabel={formatChineseDate(selectedDateKey)}
+        onClose={() => setCameraModalOpen(false)}
+        onCaptureComplete={(files) => {
+          setCameraModalOpen(false);
+          void processIncomingPhotos(files);
+        }}
+      />
+
       {/* Full-Screen Body Photo Lightbox Preview */}
       {lightboxPhoto && (
         <div
           className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4"
-          onClick={() => setLightboxPhoto(null)}
+          onClick={() => setLightboxPhotoId(null)}
         >
           <div
             className="w-full max-w-md space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-2 text-xs text-[#F4F6F8]">
-              <div>
+            <div className="flex items-start justify-between gap-2 text-xs text-[#F4F6F8]">
+              <div className="min-w-0 space-y-0.5">
                 <p className="font-bold text-sm tabular-nums">
                   {formatChineseDate(lightboxPhoto.dateKey)}（{lightboxPhoto.dateKey}）
                 </p>
+                {dailyWeights[lightboxPhoto.dateKey] && (
+                  <p className="text-[#34D399] font-semibold tabular-nums flex items-center gap-1">
+                    <Scale className="w-3.5 h-3.5 shrink-0" />
+                    <span>当日体重 {dailyWeights[lightboxPhoto.dateKey].weightKg} kg</span>
+                  </p>
+                )}
                 {lightboxPhoto.note && (
-                  <p className="text-[#A78BFA] mt-0.5">{lightboxPhoto.note}</p>
+                  <p className="text-[#A78BFA]">{lightboxPhoto.note}</p>
                 )}
               </div>
               <button
                 type="button"
-                onClick={() => setLightboxPhoto(null)}
+                onClick={() => setLightboxPhotoId(null)}
                 aria-label="关闭大图"
-                className="min-h-11 min-w-11 rounded-xl bg-[#1C222B] text-white flex items-center justify-center"
+                className="min-h-11 min-w-11 rounded-xl bg-[#1C222B] text-white flex items-center justify-center shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1973,7 +2184,7 @@ export function CalendarHubView({
             <div className="rounded-2xl overflow-hidden bg-[#0B0D10] border border-white/15 max-h-[75dvh] flex items-center justify-center">
               <img
                 src={lightboxPhoto.dataUrl}
-                alt={`${lightboxPhoto.dateKey} 身材大图`}
+                alt={`${lightboxPhoto.dateKey} 打卡大图`}
                 className="w-full max-h-[75dvh] object-contain"
               />
             </div>

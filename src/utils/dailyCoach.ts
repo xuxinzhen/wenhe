@@ -45,13 +45,12 @@ export const PARK_THEMES: Record<ParkThemeKey, ParkThemeMeta> = {
     key: 'lower_barbell',
     title: '100斤竖轨杠铃下肢日',
     shortTitle: '竖轨杠铃练腿',
-    focus: '40斤热身 · 100斤深蹲 · 100斤提踵 · 压腿',
-    estimatedMinutes: 28,
+    focus: '40斤热身 · 100斤深蹲 · 100斤提踵（踮脚练小腿）',
+    estimatedMinutes: 25,
     items: [
       { exerciseId: 'barbell-40-warmup', baseSets: 2, baseValue: 12, restSec: 60 },
       { exerciseId: 'barbell-squat-100', baseSets: 4, baseValue: 10, restSec: 120 },
       { exerciseId: 'barbell-calf-100', baseSets: 4, baseValue: 15, restSec: 60 },
-      { exerciseId: 'leg-stretch', baseSets: 2, baseValue: 60, restSec: 30 },
     ],
   },
   agility_explosive: {

@@ -258,6 +258,11 @@ async def ws_coach(ws: WebSocket, token: str = Query(default=""),
                         val = 1.0
                     await run_in_threadpool(session.set_scale, val)
                     continue
+                if action == "reset":
+                    await run_in_threadpool(session.reset)
+                    started_ms = int(time.time() * 1000)
+                    await ws.send_json({"type": "reset_ok"})
+                    continue
                 if action == "ping":
                     await ws.send_json({"type": "pong"})
     except WebSocketDisconnect:

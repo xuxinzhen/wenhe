@@ -29,9 +29,61 @@ import pushupFullImg from '../assets/images/posture_pushup_full.jpg';
 import wallCrunchFullImg from '../assets/images/posture_wall_crunch_full.jpg';
 import { audioCoach } from '../utils/audioCoach';
 import { voicePackPlayer } from '../utils/voicePackPlayer';
-import { getAuth, ttsUrl, type CoachEvent, type CoachState } from '../api/server';
+import {
+  fetchHealth,
+  getAuth,
+  ttsUrl,
+  type CoachEvent,
+  type CoachState,
+} from '../api/server';
 import { useVideoCoach, type CoachSource } from '../hooks/useVideoCoach';
 import { VideoCoachStage } from './VideoCoachStage';
+
+const UNALIGNED_PROMPTS: Record<'pushup' | 'wall-crunch' | 'plank', [string, string]> = {
+  pushup: [
+    '俯卧撑动作还没准备好，请头朝镜头双手撑地，身体对齐屏幕剪影',
+    '还没识别到俯卧撑姿势，请确认全身入镜、头朝手机方向撑成平板',
+  ],
+  'wall-crunch': [
+    '仰卧摸腿动作还没准备好，请头朝镜头仰卧躺好，双脚轻靠远处墙面',
+    '还没识别到仰卧姿势，请平躺对齐屏幕剪影、头靠近镜头再卷腹',
+  ],
+  plank: [
+    '平板支撑动作还没准备好，请头朝镜头前臂撑地，身体对齐屏幕剪影',
+    '还没识别到平板姿势，请双肘撑在肩膀正下方、身体绷直对齐剪影',
+  ],
+};
+
+const READY_CONFIRM_PROMPTS: Record<
+  'framing' | 'active',
+  Record<'pushup' | 'wall-crunch' | 'plank', string>
+> = {
+  framing: {
+    pushup: '俯卧撑姿势已就位，动作准备好了，可以开始！',
+    'wall-crunch': '仰卧摸腿姿势已就位，动作准备好了，可以开始！',
+    plank: '平板支撑姿势已就位，动作准备好了，可以开始！',
+  },
+  active: {
+    pushup: '俯卧撑姿势已就位，动作准备好了，开始计数！',
+    'wall-crunch': '仰卧摸腿姿势已就位，动作准备好了，开始计数！',
+    plank: '平板支撑姿势已就位，动作准备好了，开始计时！',
+  },
+};
+
+const LOST_ALIGN_PROMPT = '姿势偏离了，动作还没准备好，请重新对齐屏幕剪影';
+
+const REP_STALL_PROMPTS: Record<'pushup' | 'wall-crunch', string> = {
+  pushup: '暂时没计到新次数，请按屏幕剪影完整下放胸口再推直手臂',
+  'wall-crunch': '暂时没计到新次数，请下背贴垫后吐气卷起肩胛，再缓慢躺平',
+};
+
+function getCoachReadyFallbackCue(
+  exerciseId: 'pushup' | 'wall-crunch' | 'plank'
+): VoiceCueId {
+  if (exerciseId === 'plank') return 'coach_plank_start';
+  if (exerciseId === 'wall-crunch') return 'coach_crunch_start';
+  return 'coach_pushup_start';
+}
 
 export interface HomeGuidedConfig {
   pushupSets: number;
@@ -171,10 +223,15 @@ export function HomeGuidedWorkoutOverlay({
   const [muted, setMuted] = useState(false);
   const [paceMode, setPaceMode] = useState<PaceMode>('normal');
 
-  // 16s gives clean room for session_intro (8.0s) -> pushup_start (3.5s) -> 3-2-1-Go (2.9s)
+  // Voice mode uses 16s timed intro; Video mode opens live camera framing first (user taps 5s countdown or start)
   const [prepRemaining, setPrepRemaining] = useState<number>(
-    settings.voiceEnabled ? 16 : settings.prepSeconds
+    config.coachMode === 'video'
+      ? 0
+      : settings.voiceEnabled
+      ? 16
+      : settings.prepSeconds
   );
+  const [videoPrepCountdown, setVideoPrepCountdown] = useState<number | null>(null);
   const [restRemaining, setRestRemaining] = useState<number>(0);
   const [waitingLeadIn, setWaitingLeadIn] = useState(false);
 
@@ -187,6 +244,7 @@ export function HomeGuidedWorkoutOverlay({
 
   // Live companion speaking caption state
   const [speakingCue, setSpeakingCue] = useState<VoiceCueId | null>(null);
+  const [liveCaption, setLiveCaption] = useState<string | null>(null);
 
   // Recorded actuals for auto-logging
   const [pushupRecords, setPushupRecords] = useState<number[]>([]);
@@ -205,7 +263,8 @@ export function HomeGuidedWorkoutOverlay({
   const [coachFile, setCoachFile] = useState<File | null>(null);
   const [coachFileStart, setCoachFileStart] = useState(0);
   const videoMode = config.coachMode === 'video' && !forceVoiceMode;
-  const immersiveVideo = videoMode && phase === 'active';
+  const immersiveVideo = videoMode && (phase === 'prep' || phase === 'active');
+  const keepCameraMounted = videoMode && phase !== 'summary';
 
   const currentStep = steps[stepIdx] ?? steps[0];
   const nextStep = steps[stepIdx + 1];
@@ -218,25 +277,57 @@ export function HomeGuidedWorkoutOverlay({
       : 'plank';
   const stepFinishRef = useRef(false);
   const manualOffsetRef = useRef(0);
-  const coachAudioRef = useRef<HTMLAudioElement | null>(null);
-  const cameraReadyAnnouncedRef = useRef(false);
   const noPersonSinceRef = useRef(0);
-  const lastNoPersonCueRef = useRef(0);
-  const plankCompanionRef = useRef<{ breath?: boolean; posture?: boolean; breath2?: boolean }>({});
+  const unalignedSinceRef = useRef(0);
+  const readySinceRef = useRef(0);
+  const lastAnnouncedReadyRef = useRef<'unknown' | 'not_ready' | 'ready'>('unknown');
+  const lastReadyAnnounceAtRef = useRef(0);
+  const lastRepActivityAtRef = useRef(0);
+  const lastWatchdogPromptAtRef = useRef(0);
+  const promptRotateIdxRef = useRef(0);
+  const latestCoachStateRef = useRef<CoachState | null>(null);
+  const serverTtsAvailableRef = useRef(false);
+  const coachVoiceGenRef = useRef(0);
+  const lastGlobalTipAtRef = useRef(0);
+  const lastCueAtMapRef = useRef<Record<string, number>>({});
+  const plankMilestonesRef = useRef<{
+    breath?: boolean;
+    posture?: boolean;
+    breath2?: boolean;
+    half?: boolean;
+    last15?: boolean;
+    last10?: boolean;
+    final5?: boolean;
+  }>({});
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const isPausedRef = useRef(isPaused);
+  isPausedRef.current = isPaused;
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const videoPrepCountdownRef = useRef(videoPrepCountdown);
+  videoPrepCountdownRef.current = videoPrepCountdown;
+  const currentRepRef = useRef(currentRep);
+  currentRepRef.current = currentRep;
+  const plankElapsedRef = useRef(plankElapsed);
+  plankElapsedRef.current = plankElapsed;
 
   useEffect(() => {
     stepFinishRef.current = false;
     manualOffsetRef.current = 0;
-    cameraReadyAnnouncedRef.current = false;
     noPersonSinceRef.current = 0;
-    lastNoPersonCueRef.current = 0;
-    plankCompanionRef.current = {};
-    if (coachAudioRef.current) {
-      coachAudioRef.current.pause();
-      coachAudioRef.current = null;
-    }
+    unalignedSinceRef.current = 0;
+    readySinceRef.current = 0;
+    lastAnnouncedReadyRef.current = 'unknown';
+    lastReadyAnnounceAtRef.current = 0;
+    lastRepActivityAtRef.current = performance.now();
+    lastWatchdogPromptAtRef.current = 0;
+    promptRotateIdxRef.current = 0;
+    latestCoachStateRef.current = null;
+    lastGlobalTipAtRef.current = 0;
+    lastCueAtMapRef.current = {};
+    coachVoiceGenRef.current += 1;
+    plankMilestonesRef.current = {};
   }, [stepIdx]);
 
   const voiceOn = settings.voiceEnabled && !muted;
@@ -250,56 +341,79 @@ export function HomeGuidedWorkoutOverlay({
   const isInhale = breathCycleSec < 4;
   const breathBeatIndex = breathCycleSec % 4;
 
-  // ---- 视频陪练：语音播报 ------------------------------------------------
-  // 1) 固定提示（coach_*）走语音包（local-sapi 本地合成，后续可整包替换为真人语音）
-  // 2) 未覆盖的语句回退服务端 /api/tts 动态合成
-  const playCoachLine = (text: string) => {
-    if (!text || mutedRef.current) return;
-    const delay = voicePackPlayer.isCurrentlySpeaking() ? 950 : 0;
-    window.setTimeout(() => {
-      if (mutedRef.current) return;
-      try {
-        coachAudioRef.current?.pause();
-        const audio = new Audio(ttsUrl(text));
-        audio.volume = 0.95;
-        coachAudioRef.current = audio;
-        void audio.play().catch(() => {});
-      } catch {
-        // ignore playback errors
-      }
-    }, delay);
-  };
-
-  const playCoachCue = (cueId: VoiceCueId, interrupt = true) => {
-    if (!voiceOn) return;
-    const start = () => {
-      if (mutedRef.current || stepFinishRef.current) return;
-      void voicePackPlayer.playCue(cueId, {
-        enabled: true,
-        packId: activeVoicePackId,
-        interrupt,
-      });
-    };
-    // 让正在播的报数先说完（约 0.3–0.6s），避免纠姿提示把数字截断
-    const delay = interrupt && voicePackPlayer.isCurrentlySpeaking() ? 650 : 0;
-    if (delay > 0) window.setTimeout(start, delay);
-    else start();
-  };
-
-  const playCoachVoice = (ev: CoachEvent) => {
-    if (stepFinishRef.current) return;
-    const vk = ev.voice_key;
-    if (vk && vk.startsWith('coach_')) {
-      playCoachCue(vk as VoiceCueId, true);
+  // ---- 视频陪练：单声道优先级 + 冷却语音调度器 ----------------------------
+  // P0（里程碑/转场/倒数）立即打断；P1（报数）即时播报并取消挂起纠姿；
+  // P2（实时纠姿/表扬）冷却去重，若正在报数则排队等当前音轨自然结束，绝不重叠！
+  const scheduleCoachTip = (params: {
+    cueId?: VoiceCueId;
+    dynamicText?: string;
+    cooldownKey: string;
+    minCueGapMs?: number;
+    minGlobalGapMs?: number;
+    waitIfBusy?: boolean;
+  }) => {
+    if (!voiceOn || mutedRef.current || isPausedRef.current || stepFinishRef.current) {
       return;
     }
-    playCoachLine(ev.speak || ev.text);
+    const {
+      cueId,
+      dynamicText,
+      cooldownKey,
+      minCueGapMs = 8000,
+      minGlobalGapMs = 4000,
+      waitIfBusy = true,
+    } = params;
+
+    const now = performance.now();
+    if (now - lastGlobalTipAtRef.current < minGlobalGapMs) return;
+    const prevSame = lastCueAtMapRef.current[cooldownKey] ?? 0;
+    if (now - prevSame < minCueGapMs) return;
+
+    const gen = ++coachVoiceGenRef.current;
+
+    const run = async () => {
+      if (voicePackPlayer.isCurrentlySpeaking()) {
+        if (!waitIfBusy) return;
+        await voicePackPlayer.waitUntilIdle(2200);
+      }
+      if (
+        gen !== coachVoiceGenRef.current ||
+        mutedRef.current ||
+        isPausedRef.current ||
+        stepFinishRef.current
+      ) {
+        return;
+      }
+      const fireAt = performance.now();
+      lastGlobalTipAtRef.current = fireAt;
+      lastCueAtMapRef.current[cooldownKey] = fireAt;
+
+      if (cueId) {
+        void voicePackPlayer.playCue(cueId, {
+          enabled: true,
+          packId: activeVoicePackId,
+          interrupt: false,
+        });
+      } else if (dynamicText) {
+        void voicePackPlayer.speakGuidance(dynamicText, {
+          enabled: true,
+          ttsUrl: ttsUrl(dynamicText),
+          preferServerTts: serverTtsAvailableRef.current,
+          fallbackCueId: getStepStartCue(currentStep),
+          packId: activeVoicePackId,
+          interrupt: false,
+        });
+      }
+    };
+
+    void run();
   };
 
   const maybeFinishReps = (count: number) => {
     if (stepFinishRef.current || currentStep.kind !== 'reps') return;
     if (count >= currentStep.targetCount) {
       stepFinishRef.current = true;
+      coachVoiceGenRef.current += 1;
       window.setTimeout(() => {
         finishRepStep(currentStep.targetCount);
       }, 900);
@@ -310,28 +424,39 @@ export function HomeGuidedWorkoutOverlay({
     if (stepFinishRef.current || currentStep.kind !== 'plank') return;
     if (hold >= currentStep.targetCount) {
       stepFinishRef.current = true;
+      coachVoiceGenRef.current += 1;
       window.setTimeout(() => {
         finishPlankStep(currentStep.targetCount);
-      }, 600);
+      }, 650);
     }
   };
 
   const handleCoachState = (st: CoachState) => {
-    // 未检测到人：持续 4 秒且距上次提醒 12 秒以上，语音提示调整位置
+    latestCoachStateRef.current = st;
     if (videoMode) {
       const now = performance.now();
       if (st.ok) {
         noPersonSinceRef.current = 0;
+      } else if (!noPersonSinceRef.current) {
+        noPersonSinceRef.current = now;
+      }
+
+      if (st.ready) {
+        unalignedSinceRef.current = 0;
+        if (!readySinceRef.current) {
+          readySinceRef.current = now;
+        }
       } else {
-        if (!noPersonSinceRef.current) noPersonSinceRef.current = now;
-        if (
-          now - noPersonSinceRef.current > 4000 &&
-          now - lastNoPersonCueRef.current > 12000
-        ) {
-          lastNoPersonCueRef.current = now;
-          playCoachCue('coach_no_person', true);
+        readySinceRef.current = 0;
+        if (!unalignedSinceRef.current) {
+          unalignedSinceRef.current = now;
         }
       }
+    }
+
+    // During framing (prep), only track posture readiness; never count reps or finish sets
+    if (phaseRef.current !== 'active') {
+      return;
     }
 
     if (currentStep.kind === 'reps') {
@@ -345,32 +470,84 @@ export function HomeGuidedWorkoutOverlay({
     } else if (currentStep.kind === 'plank') {
       const hold = st.hold || 0;
       setPlankElapsed(hold);
-      // 视频模式的平板陪伴语音：呼吸引导 + 体态巡检（错开 5/10/15/20s 里程碑）
+
       const target = currentStep.targetCount;
-      const fired = plankCompanionRef.current;
-      if (target >= 20 && hold >= 7 && !fired.breath) {
+      const remaining = Math.max(0, target - hold);
+      const halfSec = Math.floor(target / 2);
+      const fired = plankMilestonesRef.current;
+
+      // P0：知夏专属平板冲刺倒数（剩余 5s / 10s / 15s / 过半）
+      if (remaining <= 5.2 && remaining > 0.5 && !fired.final5) {
+        fired.final5 = true;
+        coachVoiceGenRef.current += 1;
+        audioCoach.playCountdownTick(sfxOn);
+        void voicePackPlayer.playCue('plank_final_5', {
+          enabled: voiceOn,
+          packId: activeVoicePackId,
+          interrupt: true,
+        });
+      } else if (remaining <= 11.2 && remaining > 6 && target >= 22 && !fired.last10) {
+        fired.last10 = true;
+        coachVoiceGenRef.current += 1;
+        void voicePackPlayer.playCue('plank_last_10', {
+          enabled: voiceOn,
+          packId: activeVoicePackId,
+          interrupt: true,
+        });
+      } else if (remaining <= 16.2 && remaining > 11.5 && target >= 32 && !fired.last15) {
+        fired.last15 = true;
+        coachVoiceGenRef.current += 1;
+        void voicePackPlayer.playCue('plank_last_15', {
+          enabled: voiceOn,
+          packId: activeVoicePackId,
+          interrupt: true,
+        });
+      } else if (hold >= halfSec && target >= 25 && remaining > 19 && !fired.half) {
+        fired.half = true;
+        coachVoiceGenRef.current += 1;
+        void voicePackPlayer.playCue('plank_half', {
+          enabled: voiceOn,
+          packId: activeVoicePackId,
+          interrupt: true,
+        });
+      } else if (target >= 25 && hold >= 10 && remaining > 18 && !fired.breath) {
         fired.breath = true;
-        playCoachCue('plank_breath', true);
-      }
-      if (target >= 30 && hold >= 17 && !fired.posture) {
+        scheduleCoachTip({
+          cueId: 'plank_breath',
+          cooldownKey: 'plank_breath',
+          minCueGapMs: 18000,
+          minGlobalGapMs: 5000,
+          waitIfBusy: false,
+        });
+      } else if (target >= 35 && hold >= 22 && remaining > 18 && !fired.posture) {
         fired.posture = true;
-        playCoachCue('plank_posture', true);
+        scheduleCoachTip({
+          cueId: 'plank_posture',
+          cooldownKey: 'plank_posture',
+          minCueGapMs: 18000,
+          minGlobalGapMs: 5000,
+          waitIfBusy: false,
+        });
       }
-      if (target >= 45 && hold >= 27 && !fired.breath2) {
-        fired.breath2 = true;
-        playCoachCue('plank_breath', true);
-      }
+
       maybeFinishPlank(hold);
     }
   };
 
   const handleCoachEvent = (ev: CoachEvent, st: CoachState) => {
+    if (phaseRef.current !== 'active' || stepFinishRef.current) return;
+
+    // P1 / P0：动作计数与关键节点
     if (ev.kind === 'rep') {
+      lastRepActivityAtRef.current = performance.now();
       const n = ev.rep_total ?? ev.rep ?? st.reps;
       const target = currentStep.targetCount;
       const remaining = target - n;
       const isMilestone = n % 5 === 0 || remaining <= 3 || remaining === 0;
       audioCoach.playRepBeat('up', isMilestone, sfxOn);
+      // 取消之前排队的低优先级纠姿，避免抢断报数
+      coachVoiceGenRef.current += 1;
+
       if (remaining === 0) {
         // finish is scheduled by maybeFinishReps
       } else if (remaining === 3 && target >= 6) {
@@ -402,25 +579,55 @@ export function HomeGuidedWorkoutOverlay({
       }
       return;
     }
+
+    // 过滤与主流程重复的后端开场/结束播报（统一由知夏开场/转场/通关语音承担）
     if (
-      ev.kind === 'form' ||
-      ev.kind === 'praise' ||
-      ev.kind === 'milestone' ||
-      ev.kind === 'segment_start'
+      ev.kind === 'segment_start' ||
+      ev.kind === 'segment_end' ||
+      ev.kind === 'session_end'
     ) {
-      playCoachVoice(ev);
+      return;
+    }
+
+    // 平板支撑最后 18 秒完全交由知夏倒数冲刺，跳过后端里程碑防止打架
+    if (
+      currentStep.kind === 'plank' &&
+      ev.kind === 'milestone' &&
+      currentStep.targetCount - (st.hold || 0) <= 18
+    ) {
+      return;
+    }
+
+    // P2：实时纠姿与表扬
+    if (ev.kind === 'form' || ev.kind === 'praise' || ev.kind === 'milestone') {
+      const vk = ev.voice_key;
+      const isTip = ev.kind === 'form';
+      scheduleCoachTip({
+        cueId: vk && vk.startsWith('coach_') ? (vk as VoiceCueId) : undefined,
+        dynamicText: vk && vk.startsWith('coach_') ? undefined : ev.speak || ev.text,
+        cooldownKey: vk || ev.text || ev.kind,
+        minCueGapMs: isTip ? 8500 : 12000,
+        minGlobalGapMs: isTip ? 4000 : 6000,
+        waitIfBusy: isTip,
+      });
     }
   };
 
-  const coachActive =
+  // Decoupled lifecycles:
+  // - mediaActive stays true across prep/active/rest so the camera opens immediately & stays warm!
+  // - analysisActive runs MediaPipe WS in BOTH prep (framing readiness voice) AND active sets.
+  const mediaActive =
+    keepCameraMounted && (coachSource === 'camera' || Boolean(coachFile));
+  const analysisActive =
     videoMode &&
-    phase === 'active' &&
+    (phase === 'prep' || phase === 'active') &&
     !isPaused &&
     !waitingLeadIn &&
     (coachSource === 'camera' || Boolean(coachFile));
 
   const videoCoach = useVideoCoach({
-    active: coachActive,
+    mediaActive,
+    analysisActive,
     exercise: coachExercise,
     target: currentStep.targetCount,
     source: coachSource,
@@ -431,19 +638,192 @@ export function HomeGuidedWorkoutOverlay({
     onEvent: handleCoachEvent,
   });
 
-  // 视频流就绪提示（每个动作步骤一次）
+  // Probe once whether the server has Windows SAPI TTS enabled
+  useEffect(() => {
+    if (!videoMode) return;
+    let active = true;
+    void fetchHealth()
+      .then((h) => {
+        if (active) serverTtsAvailableRef.current = Boolean(h.tts);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [videoMode]);
+
+  // Real-time Posture Readiness Announcer + Periodic Watchdog (500ms tick)
+  // Runs in BOTH framing (prep) and active sets so the user always hears:
+  //   1. Instant confirmation ("姿势已就位，动作准备好了！") the moment expected posture locks in
+  //   2. Clear periodic guidance when no person is visible or expected posture is not ready yet
+  //   3. Alignment-lost alert if posture drifts away mid-set
   useEffect(() => {
     if (
-      videoMode &&
-      phase === 'active' &&
-      videoCoach.status === 'live' &&
-      !cameraReadyAnnouncedRef.current
+      !videoMode ||
+      (phase !== 'prep' && phase !== 'active') ||
+      isPaused ||
+      waitingLeadIn ||
+      videoCoach.cameraStatus !== 'ready' ||
+      videoCoach.wsStatus !== 'live'
     ) {
-      cameraReadyAnnouncedRef.current = true;
-      playCoachCue('coach_camera_ready', false);
+      return;
     }
+
+    const enteredAt = performance.now();
+    noPersonSinceRef.current = 0;
+    unalignedSinceRef.current = enteredAt;
+    readySinceRef.current = 0;
+    lastAnnouncedReadyRef.current = 'unknown';
+    lastRepActivityAtRef.current = enteredAt;
+    lastWatchdogPromptAtRef.current = 0;
+
+    const timer = window.setInterval(() => {
+      if (
+        !voiceOn ||
+        mutedRef.current ||
+        isPausedRef.current ||
+        stepFinishRef.current ||
+        videoPrepCountdownRef.current !== null
+      ) {
+        return;
+      }
+
+      const now = performance.now();
+      const st = latestCoachStateRef.current;
+
+      // Priority 1: Posture BECAME READY (held continuously >= 500ms) -> announce immediately!
+      if (st?.ok && st.ready) {
+        const heldReadyMs = readySinceRef.current ? now - readySinceRef.current : 0;
+        if (
+          heldReadyMs >= 500 &&
+          lastAnnouncedReadyRef.current !== 'ready' &&
+          now - lastReadyAnnounceAtRef.current >= 4500
+        ) {
+          lastAnnouncedReadyRef.current = 'ready';
+          lastReadyAnnounceAtRef.current = now;
+          lastWatchdogPromptAtRef.current = now;
+          audioCoach.playReadyChime(sfxOn);
+
+          const stageKey = phase === 'prep' ? 'framing' : 'active';
+          const text = READY_CONFIRM_PROMPTS[stageKey][currentStep.exerciseId];
+          const canInterrupt =
+            phase === 'prep' ||
+            (currentRepRef.current === 0 && plankElapsedRef.current < 1);
+
+          void voicePackPlayer.speakGuidance(text, {
+            enabled: true,
+            ttsUrl: ttsUrl(text),
+            preferServerTts: serverTtsAvailableRef.current,
+            fallbackCueId: getCoachReadyFallbackCue(currentStep.exerciseId),
+            packId: activeVoicePackId,
+            interrupt: canInterrupt,
+          });
+          return;
+        }
+
+        // Priority 3: Active rep exercise posture is locked, but no new rep counted for >= 11s
+        if (
+          phase === 'active' &&
+          currentStep.kind === 'reps' &&
+          (currentStep.exerciseId === 'pushup' ||
+            currentStep.exerciseId === 'wall-crunch') &&
+          !voicePackPlayer.isCurrentlySpeaking() &&
+          now - lastRepActivityAtRef.current >= 11000 &&
+          now - lastWatchdogPromptAtRef.current >= 9000
+        ) {
+          lastWatchdogPromptAtRef.current = now;
+          lastRepActivityAtRef.current = now;
+          const text = REP_STALL_PROMPTS[currentStep.exerciseId];
+          void voicePackPlayer.speakGuidance(text, {
+            enabled: true,
+            ttsUrl: ttsUrl(text),
+            preferServerTts: serverTtsAvailableRef.current,
+            fallbackCueId: getStepStartCue(currentStep),
+            packId: activeVoicePackId,
+            interrupt: false,
+          });
+        }
+        return;
+      }
+
+      // Never talk over active voice playback for periodic "not ready" reminders
+      if (voicePackPlayer.isCurrentlySpeaking()) {
+        return;
+      }
+
+      // Brief grace period right after entering framing/active before first "not ready" reminder
+      if (now - enteredAt < 3200) return;
+
+      const wasReady = lastAnnouncedReadyRef.current === 'ready';
+      const minGap = wasReady ? 3500 : 9000;
+      if (
+        lastWatchdogPromptAtRef.current > 0 &&
+        now - lastWatchdogPromptAtRef.current < minGap
+      ) {
+        return;
+      }
+
+      // Case A: No person detected in frame for >= 3s
+      if (!st || !st.ok) {
+        const missingMs = noPersonSinceRef.current
+          ? now - noPersonSinceRef.current
+          : now - enteredAt;
+        if (missingMs >= 3000) {
+          lastAnnouncedReadyRef.current = 'not_ready';
+          lastWatchdogPromptAtRef.current = now;
+          audioCoach.playAlignPromptChime(sfxOn);
+          void voicePackPlayer.playCue('coach_no_person', {
+            enabled: true,
+            packId: activeVoicePackId,
+            interrupt: false,
+          });
+        }
+        return;
+      }
+
+      // Case B: Person is visible, but expected exercise posture is NOT ready for >= 3s
+      const unalignedMs = unalignedSinceRef.current
+        ? now - unalignedSinceRef.current
+        : now - enteredAt;
+      if (unalignedMs >= 3000) {
+        lastAnnouncedReadyRef.current = 'not_ready';
+        lastWatchdogPromptAtRef.current = now;
+        audioCoach.playAlignPromptChime(sfxOn);
+
+        let text: string;
+        if (wasReady) {
+          text = LOST_ALIGN_PROMPT;
+        } else {
+          const variants = UNALIGNED_PROMPTS[currentStep.exerciseId];
+          text = variants[promptRotateIdxRef.current % variants.length];
+          promptRotateIdxRef.current += 1;
+        }
+
+        void voicePackPlayer.speakGuidance(text, {
+          enabled: true,
+          ttsUrl: ttsUrl(text),
+          preferServerTts: serverTtsAvailableRef.current,
+          fallbackCueId: getStepStartCue(currentStep),
+          packId: activeVoicePackId,
+          interrupt: false,
+        });
+      }
+    }, 500);
+
+    return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videoCoach.status, phase, videoMode]);
+  }, [
+    videoMode,
+    phase,
+    isPaused,
+    waitingLeadIn,
+    videoCoach.cameraStatus,
+    videoCoach.wsStatus,
+    stepIdx,
+    voiceOn,
+    sfxOn,
+    activeVoicePackId,
+  ]);
 
   const clearPendingFinishTimer = () => {
     if (finishDelayTimerRef.current !== null) {
@@ -455,11 +835,14 @@ export function HomeGuidedWorkoutOverlay({
   // Keep screen awake, bind voice pack, & deliver warm opening greeting
   useEffect(() => {
     audioCoach.unlock();
+    voicePackPlayer.unlock();
     void audioCoach.requestWakeLock();
     voicePackPlayer.setActivePackId(activeVoicePackId);
     voicePackPlayer.subscribeSpeaking((cue) => setSpeakingCue(cue));
+    voicePackPlayer.subscribeCaption((cap) => setLiveCaption(cap));
 
-    void voicePackPlayer.playCue('session_intro', {
+    // In video mode, deliver a crisp 2s camera-ready cue so real-time posture readiness prompts can follow immediately
+    void voicePackPlayer.playCue(videoMode ? 'coach_camera_ready' : 'session_intro', {
       enabled: voiceOn,
       packId: activeVoicePackId,
       interrupt: true,
@@ -467,14 +850,12 @@ export function HomeGuidedWorkoutOverlay({
 
     return () => {
       clearPendingFinishTimer();
+      coachVoiceGenRef.current += 1;
       voicePackPlayer.subscribeSpeaking(null);
+      voicePackPlayer.subscribeCaption(null);
       voicePackPlayer.stop();
       audioCoach.stopBreathAudio();
       audioCoach.cancelSpeech();
-      if (coachAudioRef.current) {
-        coachAudioRef.current.pause();
-        coachAudioRef.current = null;
-      }
       void audioCoach.releaseWakeLock();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -483,6 +864,7 @@ export function HomeGuidedWorkoutOverlay({
   // Stop voice immediately if user mutes or pauses
   useEffect(() => {
     if (muted || isPaused) {
+      coachVoiceGenRef.current += 1;
       voicePackPlayer.stop();
     }
   }, [muted, isPaused]);
@@ -556,9 +938,9 @@ export function HomeGuidedWorkoutOverlay({
     });
   };
 
-  // 1. Prep Countdown Timer: session_intro (8.0s) -> posture cue (3.5s) -> 3-2-1-Go (2.9s) -> Rep 1
+  // 1a. Voice-Mode Prep Countdown Timer: session_intro -> posture cue -> 3-2-1-Go -> Rep 1
   useEffect(() => {
-    if (phase !== 'prep' || isPaused) return;
+    if (videoMode || phase !== 'prep' || isPaused) return;
     const timer = window.setInterval(() => {
       setPrepRemaining((prev) => {
         if (prev <= 1) {
@@ -568,7 +950,6 @@ export function HomeGuidedWorkoutOverlay({
           setCurrentRep(0);
           setRepHalfPhase('down');
           setPlankElapsed(0);
-          // pushup_start already finished right before 3-2-1-Go, so Rep 1 starts cleanly without overlap
           return 0;
         }
         if (prev === 8) {
@@ -591,7 +972,41 @@ export function HomeGuidedWorkoutOverlay({
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [phase, isPaused, sfxOn, voiceOn, activeVoicePackId, steps]);
+  }, [videoMode, phase, isPaused, sfxOn, voiceOn, activeVoicePackId, steps]);
+
+  // 1b. Video-Mode 5s Walk-to-Mat Countdown (started intentionally by user after framing camera)
+  useEffect(() => {
+    if (!videoMode || phase !== 'prep' || isPaused || videoPrepCountdown === null) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setVideoPrepCountdown((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          audioCoach.playStartGo(sfxOn);
+          videoCoach.resetSession();
+          setWaitingLeadIn(false);
+          setPhase('active');
+          setCurrentRep(0);
+          setRepHalfPhase('down');
+          setPlankElapsed(0);
+          return null;
+        }
+        if (prev === 4) {
+          void voicePackPlayer.playCue('countdown_321_go', {
+            enabled: voiceOn,
+            packId: activeVoicePackId,
+            interrupt: true,
+          });
+        }
+        if (prev <= 4) {
+          audioCoach.playCountdownTick(sfxOn);
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [videoMode, phase, isPaused, videoPrepCountdown, sfxOn, voiceOn, activeVoicePackId]);
 
   // 2. Active Rep-Based Cadence Engine (Push-ups & Wall Crunches)
   useEffect(() => {
@@ -1015,7 +1430,7 @@ export function HomeGuidedWorkoutOverlay({
         className={
           immersiveVideo
             ? 'absolute top-0 inset-x-0 z-30 pt-safe-header px-3 pb-3 bg-gradient-to-b from-black/85 via-black/45 to-transparent flex items-center justify-between gap-2'
-            : 'px-4 h-14 flex items-center justify-between gap-2 border-b border-white/8 shrink-0'
+            : 'relative z-10 px-4 h-14 flex items-center justify-between gap-2 border-b border-white/8 shrink-0'
         }
       >
         <button
@@ -1054,7 +1469,9 @@ export function HomeGuidedWorkoutOverlay({
             }`}
           >
             {videoMode
-              ? isPaused
+              ? phase === 'prep'
+                ? '视频陪练 · 机位预览'
+                : isPaused
                 ? '已暂停 · 视频陪练'
                 : '视频陪练 · 实时识别'
               : voiceOn
@@ -1065,7 +1482,7 @@ export function HomeGuidedWorkoutOverlay({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {currentStep.kind === 'reps' && phase !== 'summary' && (
+          {!videoMode && currentStep.kind === 'reps' && phase !== 'summary' && (
             <button
               type="button"
               onClick={() =>
@@ -1077,18 +1494,19 @@ export function HomeGuidedWorkoutOverlay({
                     : 'normal'
                 )
               }
-              className={`min-h-10 px-2.5 rounded-xl text-xs font-medium whitespace-nowrap ${
-                immersiveVideo
-                  ? 'bg-black/45 border border-white/20 text-white backdrop-blur-md'
-                  : 'bg-white/[0.06] hover:bg-white/[0.1] text-[#D3DCE6]'
-              }`}
+              className="min-h-10 px-2.5 rounded-xl text-xs font-medium whitespace-nowrap bg-white/[0.06] hover:bg-white/[0.1] text-[#D3DCE6]"
             >
               {PACE_LABEL[paceMode]}
             </button>
           )}
           <button
             type="button"
-            onClick={() => setMuted((m) => !m)}
+            onClick={() => {
+              if (muted) {
+                voicePackPlayer.unlock();
+              }
+              setMuted((m) => !m);
+            }}
             className={`min-h-11 min-w-11 rounded-xl flex items-center justify-center border transition-colors ${
               muted
                 ? 'bg-rose-500/20 border-rose-500/45 text-rose-200'
@@ -1109,7 +1527,7 @@ export function HomeGuidedWorkoutOverlay({
 
       {/* Overall 3-Exercise Step Progress Bar (hidden while camera fills the screen) */}
       {!immersiveVideo && (
-      <div className="px-4 pt-3 shrink-0">
+      <div className="relative z-10 px-4 pt-3 shrink-0">
         <div className="grid grid-cols-3 gap-1.5">
           {(['pushup', 'wall-crunch', 'plank'] as const).map((exId, idx) => {
             const label =
@@ -1273,35 +1691,66 @@ export function HomeGuidedWorkoutOverlay({
           </div>
         ) : (
           <>
-            {/* Live Video Coach Stage (video mode, active set) OR posture reference card */}
-            {videoMode && phase === 'active' ? (
-              <VideoCoachStage
-                label={`${currentStep.name} · 第 ${currentStep.setIndex}/${currentStep.totalSets} 组`}
-                kind={currentStep.kind === 'plank' ? 'hold' : 'reps'}
-                target={currentStep.targetCount}
-                source={coachSource}
-                onChangeSource={setCoachSource}
-                file={coachFile}
-                onPickFile={setCoachFile}
-                fileStartSec={coachFileStart}
-                onFileStartSec={setCoachFileStart}
-                status={videoCoach.status}
-                error={videoCoach.error}
-                coachState={videoCoach.state}
-                previewRef={videoCoach.previewRef}
-                fps={videoCoach.fps}
-                poseMs={videoCoach.poseMs}
-                reps={currentRep}
-                holdSec={plankElapsed}
-                camera={videoCoach.camera}
-                onRestart={videoCoach.restart}
-                onUseVoice={() => setForceVoiceMode(true)}
-                onManualAdd={
-                  currentStep.kind === 'reps' ? handleManualRepAdd : undefined
+            {/* Persistent Warm VideoCoachStage across prep (framing) / active / rest */}
+            {keepCameraMounted && (
+              <div
+                className={
+                  immersiveVideo
+                    ? 'contents'
+                    : 'fixed inset-0 z-0 pointer-events-none'
                 }
-              />
-            ) : (
-              <div className="relative rounded-3xl overflow-hidden bg-[#12161D] border border-white/10 aspect-[16/9] shrink-0">
+              >
+                <VideoCoachStage
+                  mode={
+                    phase === 'prep'
+                      ? 'framing'
+                      : phase === 'rest'
+                      ? 'rest'
+                      : 'active'
+                  }
+                  exerciseId={currentStep.exerciseId}
+                  label={`${currentStep.name} · 第 ${currentStep.setIndex}/${currentStep.totalSets} 组`}
+                  exerciseCue={currentStep.cue}
+                  kind={currentStep.kind === 'plank' ? 'hold' : 'reps'}
+                  target={currentStep.targetCount}
+                  source={coachSource}
+                  onChangeSource={setCoachSource}
+                  file={coachFile}
+                  onPickFile={setCoachFile}
+                  fileStartSec={coachFileStart}
+                  onFileStartSec={setCoachFileStart}
+                  cameraStatus={videoCoach.cameraStatus}
+                  wsStatus={videoCoach.wsStatus}
+                  cameraError={videoCoach.cameraError}
+                  wsError={videoCoach.wsError}
+                  coachState={videoCoach.state}
+                  bindVideoEl={videoCoach.bindVideoEl}
+                  fps={videoCoach.fps}
+                  poseMs={videoCoach.poseMs}
+                  reps={currentRep}
+                  holdSec={plankElapsed}
+                  prepCountdown={videoPrepCountdown}
+                  liveCaption={voiceOn ? liveCaption : null}
+                  camera={videoCoach.camera}
+                  onRestartCamera={videoCoach.restartCamera}
+                  onRestartAnalysis={videoCoach.restartAnalysis}
+                  onUseVoice={() => {
+                    setForceVoiceMode(true);
+                    setVideoPrepCountdown(null);
+                    if (phase === 'prep') {
+                      setPrepRemaining(settings.voiceEnabled ? 10 : settings.prepSeconds);
+                    }
+                  }}
+                  onManualAdd={
+                    currentStep.kind === 'reps' ? handleManualRepAdd : undefined
+                  }
+                />
+              </div>
+            )}
+
+            {/* Posture reference card (Voice Mode, or Rest phase in Video Mode) */}
+            {!immersiveVideo && (
+              <div className="relative z-10 rounded-3xl overflow-hidden bg-[#12161D]/90 border border-white/10 aspect-[16/9] shrink-0">
                 <img
                   src={
                     phase === 'rest' && nextStep
@@ -1336,10 +1785,10 @@ export function HomeGuidedWorkoutOverlay({
             {/* Live Companion Voice Caption Strip */}
             {voiceOn && !immersiveVideo && (
               <div
-                className={`rounded-2xl border px-3.5 py-2.5 flex items-center gap-2.5 shrink-0 transition-colors ${
+                className={`relative z-10 rounded-2xl border px-3.5 py-2.5 flex items-center gap-2.5 shrink-0 transition-colors ${
                   speakingCue
                     ? 'bg-[#C8F53B]/10 border-[#C8F53B]/35'
-                    : 'bg-[#12161D] border-white/8'
+                    : 'bg-[#12161D]/90 border-white/8'
                 }`}
               >
                 <div
@@ -1349,11 +1798,7 @@ export function HomeGuidedWorkoutOverlay({
                       : 'bg-white/[0.06] text-[#8E98A8]'
                   }`}
                 >
-                  <Mic
-                    className={`w-3.5 h-3.5 ${
-                      speakingCue ? 'animate-pulse' : ''
-                    }`}
-                  />
+                  <Mic className="w-3.5 h-3.5" />
                 </div>
                 <p className="text-xs text-[#E4EAF1] leading-snug line-clamp-2 min-w-0">
                   {speakingCue && VOICE_SCRIPT_MAP[speakingCue]
@@ -1365,7 +1810,7 @@ export function HomeGuidedWorkoutOverlay({
 
             {/* Giant Readable Center Telemetry Display (video mode shows it inside the stage) */}
             {!immersiveVideo && (
-            <div className="flex-1 flex flex-col items-center justify-center text-center py-2">
+            <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center py-2">
               {phase === 'prep' && (
                 <div className="space-y-3">
                   <p className="text-sm font-medium text-[#C8F53B]">
@@ -1519,8 +1964,8 @@ export function HomeGuidedWorkoutOverlay({
             <div
               className={
                 immersiveVideo
-                  ? 'absolute bottom-0 inset-x-0 z-30 px-3 pb-[calc(env(safe-area-inset-bottom)+10px)] pt-8 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex justify-center'
-                  : 'grid grid-cols-2 gap-3 shrink-0'
+                  ? 'absolute bottom-0 inset-x-0 z-30 px-3 pb-[calc(env(safe-area-inset-bottom)+10px)] pt-8 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex justify-center'
+                  : 'relative z-10 grid grid-cols-2 gap-3 shrink-0'
               }
             >
               <div className={immersiveVideo ? 'grid grid-cols-2 gap-2.5 w-full max-w-xl' : 'contents'}>
@@ -1529,35 +1974,110 @@ export function HomeGuidedWorkoutOverlay({
                   <button
                     type="button"
                     onClick={() => setRestRemaining((r) => r + 15)}
-                    className="min-h-[54px] rounded-2xl bg-[#14181F] border border-white/10 text-sm font-semibold text-[#D3DCE6] flex items-center justify-center gap-1.5"
+                    className="min-h-[54px] rounded-2xl bg-[#14181F] border border-white/10 text-sm font-semibold text-[#D3DCE6] flex items-center justify-center gap-1.5 whitespace-nowrap"
                   >
-                    <RotateCcw className="w-4 h-4" />
+                    <RotateCcw className="w-4 h-4 shrink-0" />
                     <span>多休 15 秒</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => advanceToNextStep(false)}
-                    className="min-h-[54px] rounded-2xl bg-[#C8F53B] text-[#0B0D10] text-sm font-bold flex items-center justify-center gap-1.5"
+                    className="min-h-[54px] rounded-2xl bg-[#C8F53B] text-[#0B0D10] text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
                   >
-                    <FastForward className="w-4 h-4" />
+                    <FastForward className="w-4 h-4 shrink-0" />
                     <span>跳过休息开始</span>
                   </button>
+                </>
+              ) : phase === 'prep' && videoMode ? (
+                <>
+                  {videoPrepCountdown !== null ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVideoPrepCountdown(null);
+                        voicePackPlayer.stop();
+                      }}
+                      className="min-h-[54px] rounded-2xl bg-[#14181F]/90 border border-white/15 text-sm font-semibold text-[#F4F6F8] flex items-center justify-center gap-2 backdrop-blur-md whitespace-nowrap"
+                    >
+                      <X className="w-4 h-4 shrink-0" />
+                      <span>取消倒计时</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        voicePackPlayer.unlock();
+                        videoCoach.resetSession();
+                        setVideoPrepCountdown(null);
+                        setPrepRemaining(0);
+                        setPhase('active');
+                        audioCoach.playStartGo(sfxOn);
+                        setWaitingLeadIn(false);
+                        void voicePackPlayer.playCue(getStepStartCue(steps[0]), {
+                          enabled: voiceOn,
+                          packId: activeVoicePackId,
+                          interrupt: true,
+                        });
+                      }}
+                      className="min-h-[54px] rounded-2xl bg-[#14181F]/90 border border-white/15 text-sm font-semibold text-[#F4F6F8] flex items-center justify-center gap-1.5 backdrop-blur-md whitespace-nowrap"
+                    >
+                      <Play className="w-4 h-4 text-[#C8F53B] shrink-0" />
+                      <span>立即开始</span>
+                    </button>
+                  )}
+
+                  {videoPrepCountdown !== null ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        voicePackPlayer.unlock();
+                        videoCoach.resetSession();
+                        setVideoPrepCountdown(null);
+                        setPrepRemaining(0);
+                        setPhase('active');
+                        audioCoach.playStartGo(sfxOn);
+                        setWaitingLeadIn(false);
+                      }}
+                      className="min-h-[54px] rounded-2xl bg-[#C8F53B] text-[#0B0D10] text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <FastForward className="w-4 h-4 shrink-0" />
+                      <span>跳过倒计时</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        voicePackPlayer.unlock();
+                        setVideoPrepCountdown(5);
+                        audioCoach.playCountdownTick(sfxOn);
+                        void voicePackPlayer.playCue(getStepStartCue(steps[0]), {
+                          enabled: voiceOn,
+                          packId: activeVoicePackId,
+                          interrupt: true,
+                        });
+                      }}
+                      className="min-h-[54px] rounded-2xl bg-[#C8F53B] text-[#0B0D10] text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shadow-lg shadow-[#C8F53B]/20"
+                    >
+                      <Play className="w-4 h-4 shrink-0" />
+                      <span>5 秒后开练</span>
+                    </button>
+                  )}
                 </>
               ) : (
                 <>
                   <button
                     type="button"
                     onClick={() => setIsPaused((p) => !p)}
-                    className="min-h-[54px] rounded-2xl bg-[#14181F] border border-white/10 text-sm font-semibold text-[#F4F6F8] flex items-center justify-center gap-2"
+                    className="min-h-[54px] rounded-2xl bg-[#14181F]/90 border border-white/12 text-sm font-semibold text-[#F4F6F8] flex items-center justify-center gap-2 backdrop-blur-md whitespace-nowrap"
                   >
                     {isPaused ? (
                       <>
-                        <Play className="w-4 h-4 text-[#C8F53B]" />
+                        <Play className="w-4 h-4 text-[#C8F53B] shrink-0" />
                         <span>继续跟练</span>
                       </>
                     ) : (
                       <>
-                        <Pause className="w-4 h-4" />
+                        <Pause className="w-4 h-4 shrink-0" />
                         <span>暂停</span>
                       </>
                     )}
@@ -1573,9 +2093,9 @@ export function HomeGuidedWorkoutOverlay({
                           currentRep > 0 ? currentRep : currentStep.targetCount
                         );
                       }}
-                      className="min-h-[54px] rounded-2xl bg-[#C8F53B]/15 border border-[#C8F53B]/45 text-sm font-bold text-[#C8F53B] flex items-center justify-center gap-1.5"
+                      className="min-h-[54px] rounded-2xl bg-[#C8F53B]/18 border border-[#C8F53B]/50 text-sm font-bold text-[#C8F53B] flex items-center justify-center gap-1.5 backdrop-blur-md whitespace-nowrap"
                     >
-                      <Check className="w-4 h-4" />
+                      <Check className="w-4 h-4 shrink-0" />
                       <span>
                         {currentRep > 0
                           ? `已完成(${currentRep}次)`
@@ -1589,9 +2109,9 @@ export function HomeGuidedWorkoutOverlay({
                         clearPendingFinishTimer();
                         finishPlankStep(Math.max(1, plankElapsed));
                       }}
-                      className="min-h-[54px] rounded-2xl bg-[#C8F53B]/15 border border-[#C8F53B]/45 text-sm font-bold text-[#C8F53B] flex items-center justify-center gap-1.5"
+                      className="min-h-[54px] rounded-2xl bg-[#C8F53B]/18 border border-[#C8F53B]/50 text-sm font-bold text-[#C8F53B] flex items-center justify-center gap-1.5 backdrop-blur-md whitespace-nowrap"
                     >
-                      <Check className="w-4 h-4" />
+                      <Check className="w-4 h-4 shrink-0" />
                       <span>结束平板并结算</span>
                     </button>
                   ) : (
@@ -1616,9 +2136,9 @@ export function HomeGuidedWorkoutOverlay({
                           setWaitingLeadIn(false);
                         }
                       }}
-                      className="min-h-[54px] rounded-2xl bg-[#C8F53B] text-[#0B0D10] text-sm font-bold flex items-center justify-center gap-1.5"
+                      className="min-h-[54px] rounded-2xl bg-[#C8F53B] text-[#0B0D10] text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
-                      <Play className="w-4 h-4" />
+                      <Play className="w-4 h-4 shrink-0" />
                       <span>立即开始</span>
                     </button>
                   )}

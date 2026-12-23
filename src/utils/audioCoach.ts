@@ -15,6 +15,7 @@ class AudioCoachEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private activeBreathNodes: AudioNode[] = [];
   private zhVoice: SpeechSynthesisVoice | null = null;
+  private speechStartFailed = false;
   private wakeLockSentinel: WakeLockSentinel | null = null;
 
   constructor() {
@@ -30,7 +31,10 @@ class AudioCoachEngine {
     try {
       const voices = window.speechSynthesis.getVoices();
       if (!voices.length) return;
+      // Prefer local on-device Chinese voices first (remote cloud voices often stall silently offline/on LAN)
       this.zhVoice =
+        voices.find((v) => v.localService && v.lang.toLowerCase() === 'zh-cn') ||
+        voices.find((v) => v.localService && v.lang.toLowerCase().startsWith('zh')) ||
         voices.find((v) => v.lang.toLowerCase() === 'zh-cn') ||
         voices.find((v) => v.lang.toLowerCase().startsWith('zh')) ||
         null;
@@ -95,16 +99,39 @@ class AudioCoachEngine {
     if (ctx) {
       this.ensurePinkNoiseBuffer(ctx);
     }
+    this.speechStartFailed = false;
     this.resolveChineseVoice();
   }
 
-  public speak(text: string, enabled: boolean, interrupt = true): void {
+  public hasChineseVoice(): boolean {
+    if (
+      this.speechStartFailed ||
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window)
+    ) {
+      return false;
+    }
+    if (!this.zhVoice) {
+      this.resolveChineseVoice();
+    }
+    return Boolean(this.zhVoice);
+  }
+
+  public speak(
+    text: string,
+    enabled: boolean,
+    interrupt = true,
+    onEnd?: () => void,
+    onStartFailed?: () => void
+  ): boolean {
     if (
       !enabled ||
       typeof window === 'undefined' ||
       !('speechSynthesis' in window)
     ) {
-      return;
+      if (onStartFailed) onStartFailed();
+      else onEnd?.();
+      return false;
     }
     try {
       if (interrupt) {
@@ -112,15 +139,78 @@ class AudioCoachEngine {
       }
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = 'zh-CN';
-      utterance.rate = 1.02;
+      utterance.rate = 1.04;
       utterance.pitch = 1.0;
       utterance.volume = 1.0;
       if (this.zhVoice) {
         utterance.voice = this.zhVoice;
       }
+
+      let done = false;
+      let started = false;
+      let startTimer: number | null = null;
+      let maxTimer: number | null = null;
+
+      const clearTimers = () => {
+        if (startTimer !== null) {
+          window.clearTimeout(startTimer);
+          startTimer = null;
+        }
+        if (maxTimer !== null) {
+          window.clearTimeout(maxTimer);
+          maxTimer = null;
+        }
+      };
+
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimers();
+        onEnd?.();
+      };
+
+      const failStart = () => {
+        if (done || started) return;
+        done = true;
+        clearTimers();
+        this.speechStartFailed = true;
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+        if (onStartFailed) onStartFailed();
+        else onEnd?.();
+      };
+
+      utterance.onstart = () => {
+        started = true;
+        if (startTimer !== null) {
+          window.clearTimeout(startTimer);
+          startTimer = null;
+        }
+      };
+      utterance.onend = finish;
+      utterance.onerror = () => {
+        if (!started && onStartFailed) {
+          failStart();
+        } else {
+          finish();
+        }
+      };
+
+      // If Web Speech fails silently without firing onstart within 750ms, fall back to recorded clips
+      if (onStartFailed) {
+        startTimer = window.setTimeout(failStart, 750);
+      }
+      maxTimer = window.setTimeout(finish, Math.max(2800, text.length * 320));
+
       window.speechSynthesis.speak(utterance);
+      return true;
     } catch {
-      // Silently ignore unsupported browser speech errors
+      if (onStartFailed) onStartFailed();
+      else onEnd?.();
+      return false;
     }
   }
 
@@ -371,6 +461,21 @@ class AudioCoachEngine {
     if (!enabled) return;
     this.playTone(880, 0.16, 'triangle', 0.2, 0);
     this.playTone(1174.66, 0.26, 'triangle', 0.18, 0.11);
+  }
+
+  /** Bright rising confirmation chime when the expected exercise posture locks in (ready). */
+  public playReadyChime(enabled: boolean): void {
+    if (!enabled) return;
+    this.playTone(587.33, 0.11, 'triangle', 0.19, 0, 0.008); // D5
+    this.playTone(783.99, 0.13, 'triangle', 0.2, 0.085, 0.008); // G5
+    this.playTone(1174.66, 0.22, 'sine', 0.18, 0.17, 0.01); // D6
+  }
+
+  /** Soft gentle two-note cue before periodic "posture not ready" voice prompts. */
+  public playAlignPromptChime(enabled: boolean): void {
+    if (!enabled) return;
+    this.playTone(440.0, 0.11, 'sine', 0.13, 0, 0.01); // A4
+    this.playTone(392.0, 0.15, 'sine', 0.12, 0.1, 0.01); // G4
   }
 
   public playRestChime(enabled: boolean): void {

@@ -2,6 +2,7 @@ import type {
   ChallengeCalibration,
   ChallengeDayProgress,
   ChallengeDaySpec,
+  DailyWeightEntry,
   ExerciseSpec,
   GuidanceSettings,
   StoredAppState,
@@ -43,7 +44,28 @@ export const DEFAULT_STATE: StoredAppState = {
   strengthLogs: [],
   customExercises: [],
   activeSplitId: 'park-upper-push-pull',
+  dailyWeights: {},
 };
+
+function sanitizeDailyWeights(
+  raw: unknown
+): Record<string, DailyWeightEntry> {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: Record<string, DailyWeightEntry> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue;
+    const item = v as Partial<DailyWeightEntry>;
+    const weightKg = Number(item.weightKg);
+    if (!Number.isFinite(weightKg) || weightKg < 20 || weightKg > 300) continue;
+    const dateKey = typeof item.dateKey === 'string' && item.dateKey ? item.dateKey : k;
+    result[dateKey] = {
+      dateKey,
+      weightKg: Math.round(weightKg * 100) / 100,
+      updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
+    };
+  }
+  return result;
+}
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -199,6 +221,7 @@ export function hydrateStoredState(
         typeof parsed.activeSplitId === 'string' || parsed.activeSplitId === null
           ? parsed.activeSplitId
           : DEFAULT_STATE.activeSplitId,
+      dailyWeights: sanitizeDailyWeights(parsed.dailyWeights),
     };
   } catch {
     return DEFAULT_STATE;
@@ -247,6 +270,7 @@ export function parseImportedState(rawJson: string): StoredAppState | null {
         typeof parsed.activeSplitId === 'string' || parsed.activeSplitId === null
           ? parsed.activeSplitId
           : DEFAULT_STATE.activeSplitId,
+      dailyWeights: sanitizeDailyWeights(parsed.dailyWeights),
     };
   } catch {
     return null;

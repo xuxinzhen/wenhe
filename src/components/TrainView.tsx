@@ -220,6 +220,7 @@ export function TrainView({
     voicePackPlayer.stop();
     setQuickPreviewing(false);
     audioCoach.unlock();
+    voicePackPlayer.unlock();
     onStartHomeGuided({
       pushupSets: effectivePushupSets,
       pushupReps: effectivePushupReps,

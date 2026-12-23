@@ -136,30 +136,18 @@ export const VOICE_SCRIPT_MAP: Record<VoiceCueId, VoiceCueScript> =
   >;
 
 /**
- * Default pack = the complete local-SAPI synthesis pack, so the whole flow
- * (intro, rep counts, live-coach tips, milestones, finish) can be experienced
- * with one consistent voice.  Swap in a GPU-generated human pack later by
- * replacing files under public/voices/local-sapi or importing a custom pack.
+ * Default pack = Zhixia gentle human voice pack for warm, natural home coaching
+ * (intro, rep counts, halfway/sprint encouragement, rest transitions, Plank countdowns),
+ * with `local-sapi` seamlessly supplying the extra `coach_*` real-time form correction cues.
  */
-export const DEFAULT_VOICE_PACK_ID = 'local-sapi';
+export const DEFAULT_VOICE_PACK_ID = 'zhixia-gentle';
 
 export const BUILTIN_VOICE_PACKS: VoicePackMeta[] = [
-  {
-    id: 'local-sapi',
-    name: '本地合成 · 系统女声（体验版）',
-    shortName: '本地合成',
-    persona: 'Windows 本地 SAPI 合成，覆盖全部 77 条台词（开场/报数/视频陪练纠姿打气/里程碑/通关），用于先体验内容与节奏；确定台词后可用显卡生成真人语音按同名文件替换',
-    source: 'builtin',
-    baseUrl: '/voices/local-sapi',
-    ext: 'wav',
-    full: true,
-    clipCount: ALL_VOICE_SCRIPTS.length,
-  },
   {
     id: 'zhixia-gentle',
     name: '知夏 · 温柔私教女声',
     shortName: '知夏女声',
-    persona: '近麦真实呼吸感、温柔贴心又带冲刺感染力的居家女陪练（48 条离线语音；视频陪练的实时纠姿/里程碑自动使用本地合成语音包补齐）',
+    persona: '近麦真实呼吸感、温柔贴心又带冲刺感染力的居家女陪练（默认推荐；视频陪练的实时纠姿提示自动由本地纠姿语音补齐）',
     source: 'builtin',
     baseUrl: '/voices/zhixia-gentle',
     ext: 'mp3',
@@ -170,12 +158,23 @@ export const BUILTIN_VOICE_PACKS: VoicePackMeta[] = [
     id: 'female-energetic',
     name: '小核 · 元气真人女声',
     shortName: '小核女声',
-    persona: '清亮活泼、带笑意与节奏感的居家女陪练备选包（48 条离线语音资源；视频陪练的实时纠姿/里程碑自动使用本地合成语音包补齐）',
+    persona: '清亮活泼、带笑意与节奏感的居家女陪练备选包（48 条离线语音资源；视频陪练的实时纠姿提示自动由本地纠姿语音补齐）',
     source: 'builtin',
     baseUrl: '/voices/female-energetic',
     ext: 'mp3',
     full: false,
     clipCount: CORE_VOICE_SCRIPTS.length + REP_VOICE_SCRIPTS.length,
+  },
+  {
+    id: 'local-sapi',
+    name: '全量本地合成 · 系统女声',
+    shortName: '本地合成',
+    persona: '覆盖全部 77 条台词（含开场、报数与全部 29 条视频陪练实时纠姿/里程碑提示），适合体验全套统一音色',
+    source: 'builtin',
+    baseUrl: '/voices/local-sapi',
+    ext: 'wav',
+    full: true,
+    clipCount: ALL_VOICE_SCRIPTS.length,
   },
   {
     id: 'system-tts',
