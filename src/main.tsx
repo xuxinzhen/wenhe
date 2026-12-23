@@ -33,7 +33,19 @@ if (
   (window.location.protocol === 'https:' ||
     window.location.hostname === 'localhost')
 ) {
-  registerSW({immediate: true});
+  registerSW({
+    immediate: true,
+    onRegisteredSW(_swUrl, registration) {
+      if (!registration) return;
+      const check = () => {
+        if (document.visibilityState === 'visible') {
+          registration.update().catch(() => {});
+        }
+      };
+      window.setInterval(check, 30_000);
+      document.addEventListener('visibilitychange', check);
+    },
+  });
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

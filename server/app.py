@@ -53,6 +53,20 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def _no_cache_shell(request: Request, call_next):
+    """Never let the phone cache the HTML shell / service worker:
+    hashed assets under /assets stay immutable, but index.html + sw.js must
+    always be revalidated so a rebuilt frontend reaches the phone right away."""
+    resp = await call_next(request)
+    p = request.url.path
+    if p in ("/", "/index.html", "/sw.js", "/manifest.webmanifest", "/registerSW.js") or p.startswith("/registerSW"):
+        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        resp.headers["Pragma"] = "no-cache"
+        resp.headers["Expires"] = "0"
+    return resp
+
+
 # --------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------

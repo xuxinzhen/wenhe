@@ -1370,7 +1370,7 @@ export function HomeGuidedWorkoutOverlay({
                 <div className="space-y-3">
                   <p className="text-sm font-medium text-[#C8F53B]">
                     {videoMode
-                      ? '手机放垫子头端、镜头沿身体方向 · 倒计时后自动开启视频识别'
+                      ? '手机竖放在垫子头端、镜头沿身体方向 · 倒计时后自动开启视频识别'
                       : '把手机放瑜伽垫旁 · 全程听陪练口令即可'}
                   </p>
                   <div className="font-timer text-[96px] leading-none font-bold text-[#C8F53B] tabular-nums">

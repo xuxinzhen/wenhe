@@ -11,6 +11,7 @@ import {
   Volume2,
   AlertTriangle,
   Plus,
+  RotateCw,
 } from 'lucide-react';
 import type { CoachState } from '../api/server';
 import type {
@@ -104,6 +105,10 @@ export function VideoCoachStage({
   const [focusHint, setFocusHint] = useState(false);
   // 默认收起，只保留右上角「对焦 / 画面」按钮，把整屏让给摄像头
   const [panelOpen, setPanelOpen] = useState(false);
+  // 手机竖屏页面却收到横屏画面时：先自动转成竖屏，再给一张可调整方向的小卡片
+  const [hintDismissed, setHintDismissed] = useState(false);
+  const [autoRotated, setAutoRotated] = useState(false);
+  const autoRotatedRef = useRef(false);
   const live = status === 'live';
   const form = coachState?.form;
   const phase = coachState?.phase || '';
@@ -128,19 +133,46 @@ export function VideoCoachStage({
   const hasFocusCaps = camera.caps.focusModes.length > 0;
   const hasAnyCameraCap =
     hasFocusCaps || Boolean(camera.caps.zoom) || Boolean(camera.caps.focusDistance);
-  const landscape = Boolean(
+  const rawLandscape = Boolean(
     camera.streamInfo && camera.streamInfo.width > camera.streamInfo.height
   );
-  // 横屏提示只对手机（触屏）有意义；电脑摄像头本来就是横屏
-  const phoneLayout =
+  // 画面经过 canvas 旋转后的实际朝向（旋转 90/270 会交换宽高）
+  const rotSwap = camera.rotation % 180 !== 0;
+  const landscape = rawLandscape !== rotSwap;
+  // 只对手机/平板等窄屏触屏设备自动纠正；电脑浏览器摄像头本来就是横屏
+  const isPhone =
     typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: coarse)').matches;
-  const landscapeWarn = live && source === 'camera' && landscape && phoneLayout;
+    window.innerWidth < 900 &&
+    (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+      Boolean(window.matchMedia?.('(pointer: coarse)').matches));
+  const liveCam = live && source === 'camera';
+  const landscapeWarn = liveCam && landscape && isPhone;
+  const showBigHint = landscapeWarn && !hintDismissed;
+  const showAutoHint = liveCam && autoRotated && !landscape && !hintDismissed;
+
+  // 手机竖屏页面收到横屏流（浏览器没按竖屏出图）→ 自动转 90° 让它竖起来铺满
+  useEffect(() => {
+    if (!liveCam) {
+      autoRotatedRef.current = false;
+      setAutoRotated(false);
+      return;
+    }
+    if (!isPhone || !rawLandscape || autoRotatedRef.current) return;
+    if (camera.rotation !== 0) return;
+    autoRotatedRef.current = true;
+    camera.setRotation(90);
+    setAutoRotated(true);
+    setHintDismissed(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveCam, isPhone, rawLandscape, camera.rotation]);
+
+  useEffect(() => {
+    if (!landscape) setHintDismissed(false);
+  }, [landscape]);
   const wideZoom =
     camera.caps.zoom && camera.caps.zoom.min < 0.999 ? camera.caps.zoom : null;
-  // 竖屏流用 object-cover 铺满整屏（保留完整纵向视野，只裁掉左右两侧）；横屏流先完整显示
-  const cover = !camera.streamInfo || camera.streamInfo.height >= camera.streamInfo.width;
+  // 实际为竖屏时用 object-cover 铺满整屏（保留完整纵向视野，只裁掉左右两侧）；横屏时先完整显示
+  const cover = !camera.streamInfo || !landscape;
 
   return (
     <div className="absolute inset-0 bg-black overflow-hidden">
@@ -158,7 +190,9 @@ export function VideoCoachStage({
       {/* Top-left telemetry chips */}
       <div
         className={`absolute left-3 z-20 flex flex-col gap-1.5 items-start pointer-events-none ${
-          landscapeWarn
+          showAutoHint
+            ? 'top-[calc(env(safe-area-inset-top)+270px)]'
+            : landscapeWarn
             ? 'top-[calc(env(safe-area-inset-top)+118px)]'
             : 'top-[calc(env(safe-area-inset-top)+66px)]'
         }`}
@@ -218,6 +252,81 @@ export function VideoCoachStage({
         <div className="absolute top-[calc(env(safe-area-inset-top)+66px)] left-3 right-24 z-20 rounded-xl bg-amber-500/25 border border-amber-400/55 text-amber-50 text-[11px] leading-snug px-2.5 py-1.5 backdrop-blur-md pointer-events-none">
           画面是横屏（{camera.streamInfo?.width}×{camera.streamInfo?.height}），纵向拍不全全身：
           请把手机<strong className="font-bold">竖起来竖放</strong>；仍横屏可在「对焦 / 画面」里换镜头或旋转 90°。
+        </div>
+      )}
+
+      {/* Prominent guidance when a phone page receives a landscape stream */}
+      {showBigHint && (
+        <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-black/85 backdrop-blur-xl border border-amber-400/50 p-4 text-center space-y-3 shadow-2xl">
+          <RotateCw className="w-8 h-8 text-amber-300 mx-auto" />
+          <p className="text-sm font-bold text-white">画面是横屏，纵向拍不全全身</p>
+          <p className="text-xs text-[#D3DCE6] leading-relaxed">
+            当前画面 {camera.streamInfo?.width}×{camera.streamInfo?.height}（横屏）。
+            请把手机<strong className="text-amber-200">竖起来竖放</strong>，视角才会像系统相机一样又高又广；
+            如果手机已经竖放但画面仍是横的，点下面「旋转 90°」。
+          </p>
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                camera.rotate();
+                setHintDismissed(true);
+              }}
+              className="min-h-10 px-3.5 rounded-xl bg-[#C8F53B] text-[#0B0D10] text-xs font-bold flex items-center gap-1.5"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              旋转 90°
+            </button>
+            <button
+              type="button"
+              onClick={() => setHintDismissed(true)}
+              className="min-h-10 px-3.5 rounded-xl bg-white/[0.1] border border-white/20 text-xs font-semibold text-white"
+            >
+              知道了
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Auto-rotation notice: landscape phone stream was turned upright */}
+      {showAutoHint && (
+        <div className="absolute inset-x-3 top-[calc(env(safe-area-inset-top)+142px)] z-30 rounded-2xl bg-black/80 backdrop-blur-xl border border-[#C8F53B]/45 px-3.5 py-2.5 space-y-2 shadow-2xl">
+          <div className="flex items-start gap-2">
+            <RotateCw className="w-4 h-4 text-[#C8F53B] shrink-0 mt-0.5" />
+            <p className="text-[12px] leading-snug text-[#E4EAF1]">
+              <strong className="text-white">已自动把横屏画面转成竖屏</strong>
+              （原画面 {camera.streamInfo?.width}×{camera.streamInfo?.height}）。
+              方向不对可换另一边，直到人像方向正常。
+            </p>
+          </div>
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => camera.setRotation(camera.rotation === 90 ? 270 : 90)}
+              className="min-h-9 px-3 rounded-xl bg-[#C8F53B] text-[#0B0D10] text-[11px] font-bold flex items-center gap-1"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              换另一边
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                camera.setRotation(0);
+                setAutoRotated(false);
+                setHintDismissed(true);
+              }}
+              className="min-h-9 px-3 rounded-xl bg-white/[0.08] border border-white/20 text-[11px] font-semibold text-white"
+            >
+              还原横屏
+            </button>
+            <button
+              type="button"
+              onClick={() => setHintDismissed(true)}
+              className="min-h-9 px-3 rounded-xl bg-white/[0.08] border border-white/20 text-[11px] font-semibold text-white"
+            >
+              就这样
+            </button>
+          </div>
         </div>
       )}
 
@@ -426,7 +535,7 @@ export function VideoCoachStage({
                   {camera.streamInfo
                     ? `画面 ${camera.streamInfo.width}×${camera.streamInfo.height} · ${
                         landscape ? '横屏（请竖放手机）' : '竖屏'
-                      }`
+                      }${camera.rotation ? ` · 旋转 ${camera.rotation}°` : ''}`
                     : '正在读取画面尺寸…'}
                 </span>
                 <button

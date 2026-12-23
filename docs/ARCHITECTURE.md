@@ -162,10 +162,10 @@ server/
 - 三件套的步骤、组间休息、结算、写入日历全部沿用原流程；**仅把「计数来源」从节拍定时器换成服务端状态**：
   - `videoMode` 时跳过 reps 节拍 `useEffect` 与 plank 倒计时 `useEffect`；
   - `useVideoCoach` 在 `phase==='active' && !isPaused && !waitingLeadIn` 时开启：`getUserMedia({facingMode:'environment', 720×1280, 15fps})` → 离屏 canvas 缩放/JPEG → WS 发送；同一 canvas 同步绘制到可见 `<canvas>` 做预览；
-  - **全屏摄像头**：`videoMode && phase==='active'` 时整个 overlay 改为沉浸布局——`<canvas>` `absolute inset-0` **铺满整屏**（390×844 手机上 390×844），竖屏流用 `object-cover`（保留完整纵向视野、只裁左右两侧），横屏流先用 `object-contain` 并提示竖放；顶栏（退出/标题/节奏/静音）、左上阶段与指标、底部计数/纠姿气泡/「手动计 1 次」、底部暂停/完成按钮全部改为悬浮叠层；对焦/画面/镜头/视频模拟收进右上角「对焦 / 画面」浮层抽屉；重复的大号遥测区与语音字幕条在该阶段隐藏；
+  - **全屏摄像头**：`videoMode && phase==='active'` 时整个 overlay 改为沉浸布局——`<canvas>` `absolute inset-0` **铺满整屏**（390×844 手机上 390×844），按**旋转后的实际朝向**判断：竖屏用 `object-cover`（保留完整纵向视野、只裁左右两侧），横屏才用 `object-contain`；顶栏（退出/标题/节奏/静音）、左上阶段与指标、底部计数/纠姿气泡/「手动计 1 次」、底部暂停/完成按钮全部改为悬浮叠层；对焦/画面/镜头/视频模拟收进右上角「对焦 / 画面」浮层抽屉；重复的大号遥测区与语音字幕条在该阶段隐藏；
+  - **手机横屏流自动转竖屏**：`VideoCoachStage` 用 `streamInfo`（`video.videoWidth/Height`）判断原始朝向，`isPhone`（窄屏 + 移动 UA / `pointer: coarse`）且 `rawLandscape` 时自动 `camera.setRotation(90)` 把画面转成竖屏并铺满整屏（`cover = !landscape` 按旋转后朝向计算），同时弹出小卡片可「换另一边」（90°↔270°）/「还原横屏」/「就这样」；电脑窄窗口不自动旋转，仅在面板提示；
   - **对焦 / 视野控制**：`useVideoCoach.camera` 读取 `track.getCapabilities()` 的 `focusMode / focusDistance / zoom`，支持「自动 / 单次 / 手动」对焦（单次也可轻点画面触发）、手动焦距滑块、视野缩放滑块、一键重置；桌面摄像头等不支持的设备会显示提示。近距离对不上焦或拍不全全身时，可单次对焦 / 拉广角 / 把手机放远；
-  - **系统相机级广角视野（竖屏 3:4 + 0.6x 超广角）**：`getUserMedia` 请求 `960×1280 + aspectRatio 0.75`（竖屏 3:4，用满传感器纵向视野，接近系统相机拍照模式）；若浏览器仍返回横屏流，会尝试 `applyConstraints` 纠正并在手机端提示「请竖放手机」，面板里还有「旋转 90°」兜底；若 `zoom` 能力支持 `min < 1`（如 0.6x 超广角），默认把倍率拉到最广（等同系统相机 0.6x），面板提供 `0.6x 广角 / 1x` 快捷按钮与滑块；多后置镜头机型会列出「镜头」按钮可切换；
-  - **系统相机级广角视野（竖屏 3:4 + 0.6x 超广角）**：`getUserMedia` 请求 `960×1280 + aspectRatio 0.75`（竖屏 3:4，用满传感器纵向视野，接近系统相机拍照模式）；若浏览器仍返回横屏流，会尝试 `applyConstraints` 纠正并在手机端提示「请竖放手机」，面板里还有「旋转 90°」兜底；若 `zoom` 能力支持 `min < 1`（如 0.6x 超广角），默认把倍率拉到最广（等同系统相机 0.6x），面板提供 `0.6x 广角 / 1x` 快捷按钮与滑块；多后置镜头机型会列出「镜头」按钮可切换；
+  - **系统相机级广角视野（竖屏 3:4 + 0.6x 超广角）**：`getUserMedia` 请求 `960×1280 + aspectRatio 0.75`（竖屏 3:4，用满传感器纵向视野，接近系统相机拍照模式）；若浏览器仍返回横屏流，会先尝试 `applyConstraints` 纠正，仍横屏则在手机端自动旋转 90° 转竖屏（见上）；若 `zoom` 能力支持 `min < 1`（如 0.6x 超广角），默认把倍率拉到最广（等同系统相机 0.6x），面板提供 `0.6x 广角 / 1x` 快捷按钮与滑块；多后置镜头机型会列出「镜头」按钮可切换；
   - 背压：每帧 `inFlight`，收到 state 才发下一帧；服务端落后 >2.5 s 自动丢弃在途标记；
   - 收到 `rep` 事件：用语音包 `rep_N` 报数（沿用最后 3 个/最后 1 个/过半提示的优先级逻辑）+ 节拍音；
   - 收到 `form / praise / milestone / segment_start`：优先按事件里的 `voice_key`（`coach_*`）播放**语音包固定音频**（`local-sapi` 本地合成包 / 后续替换为真人语音）；若 `voice_key` 缺失（如未覆盖的语句）才回退 `new Audio('/api/tts?text=...')` 服务端动态合成。若语音包正在报数则顺延 650ms 再播纠姿提示；舞台气泡同时展示长句；
@@ -174,6 +174,7 @@ server/
   - 兜底：**「手动计 1 次」**（本地偏移量叠加，避免与服务端计数互相覆盖）、**「改用语音节奏」**（摄像头失败时无缝降级）、**「视频文件模拟」**（选本地视频 + 起始秒，桌面演示/无摄像头测试走同一条识别链路）；
   - 非 HTTPS 页面（手机 HTTP 访问）会明确提示原因并引导改用 `https://<Tailscale IP>:8787` 或视频模拟。
 - 退出/切步骤时 hook 清理：发送 `finish`、停止 MediaStream、关闭 WS；服务端把该组写入 `coach_sessions`。
+- **手机端不再被旧缓存卡住**：PWA 的 `sw.js` 会预缓存 `index.html`，服务端对 `/`、`/index.html`、`/sw.js`、`/manifest.webmanifest` 返回 `Cache-Control: no-cache, no-store, must-revalidate`（`/assets/*` 带 hash 仍长期缓存）；`src/main.tsx` 的 `registerSW` 增加每 30 s + 页面回到前台时的 `registration.update()` 检查，新构建上线后手机端会自动更新并重载。
 
 ### 5.2 服务端会话（`server/coach/session.py`）
 
@@ -184,7 +185,6 @@ server/
   - `situp` 的 GAP 放宽到 1.7 s（低帧率下躺姿/卷起帧会间歇低于阈值），`plank` GAP 放宽到 1.2 s（防止一次姿态丢失把一组平板切成两段）；
   - 俯卧撑深度/锁肘/对称/节奏、起坐幅度/借力、平板前滑斜率/晃动等纠姿规则与阈值仍在 `analyzer.py` 的 `CFG` 中，可按现场调。
 - 计数累计：`total_reps` 跨段累计，段被关闭重开不会把组内计数清零；`hold_total` 同理。
-- **镜头倍率自适应**：客户端在摄像头就绪后通过 WS 文本消息 `{"action":"scale","value":<zoom>}` 告知当前镜头倍率（0.6 = 超广角、1.0 = 主摄）；`Analyzer._rescale` 以画面中心为基准把 `tl / dy / sh_y / hip_y / sh_dy_lr` 等归一化特征乘以 `1/scale` 映射回 1x 参考空间，阈值保持不变。实测（参考视频缩小到 0.6x 模拟超广角）：不发 `scale` 时俯卧撑 0 次，发 `scale=0.6` 后恢复 3 次（与 1x 一致）。
 - **镜头倍率自适应**：客户端在摄像头就绪后通过 WS 文本消息 `{"action":"scale","value":<zoom>}` 告知当前镜头倍率（0.6 = 超广角、1.0 = 主摄）；`Analyzer._rescale` 以画面中心为基准把 `tl / dy / sh_y / hip_y / sh_dy_lr` 等归一化特征乘以 `1/scale` 映射回 1x 参考空间，阈值保持不变。实测（参考视频缩小到 0.6x 模拟超广角）：不发 `scale` 时俯卧撑 0 次，发 `scale=0.6` 后恢复 3 次（与 1x 一致）。
 - 每帧回传 `metrics`（深度/肘角/节奏/幅度/前滑/晃动）供舞台小标签实时显示。
 
