@@ -184,7 +184,8 @@ def get_tts(text: str = Query(..., min_length=1, max_length=120)):
 @app.websocket("/ws/coach")
 async def ws_coach(ws: WebSocket, token: str = Query(default=""),
                    exercise: str = Query(default="pushup"),
-                   target: Optional[int] = Query(default=None)):
+                   target: Optional[int] = Query(default=None),
+                   scale: float = Query(default=1.0)):
     phone = verify_token(token)
     if not phone:
         await ws.close(code=4401)
@@ -195,7 +196,7 @@ async def ws_coach(ws: WebSocket, token: str = Query(default=""),
     await ws.accept()
     started_ms = int(time.time() * 1000)
     try:
-        session = await run_in_threadpool(CoachSession, exercise, MODEL_PATH, target)
+        session = await run_in_threadpool(CoachSession, exercise, MODEL_PATH, target, scale)
     except Exception as e:  # model missing / mediapipe failure
         await ws.send_json({"type": "error", "message": f"coach engine init failed: {e}"})
         await ws.close(code=1011)
@@ -236,6 +237,13 @@ async def ws_coach(ws: WebSocket, token: str = Query(default=""),
                     except Exception:
                         pass
                     break
+                if action == "scale":
+                    try:
+                        val = float(cmd.get("value", 1.0))
+                    except Exception:
+                        val = 1.0
+                    await run_in_threadpool(session.set_scale, val)
+                    continue
                 if action == "ping":
                     await ws.send_json({"type": "pong"})
     except WebSocketDisconnect:

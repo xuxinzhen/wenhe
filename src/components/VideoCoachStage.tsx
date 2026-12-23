@@ -58,6 +58,19 @@ const FOCUS_LABEL: Record<string, string> = {
   manual: '手动',
 };
 
+function shortDeviceLabel(label: string, index: number): string {
+  const l = (label || '').toLowerCase();
+  const pos =
+    l.includes('front') || l.includes('user')
+      ? '前置'
+      : l.includes('back') || l.includes('rear') || l.includes('environment')
+      ? '后置'
+      : '镜头';
+  const m = /camera2\s*(\d+)/i.exec(label || '') || /(\d+)\s*$/.exec(label || '');
+  const n = m ? Number(m[1]) + 1 : index + 1;
+  return `${pos}${n}`;
+}
+
 /**
  * Live video-coaching stage shown inside the 居家三件套 overlay.
  * Camera frames (or a local demo video) are streamed to the PC server, which
@@ -109,6 +122,17 @@ export function VideoCoachStage({
   const hasFocusCaps = camera.caps.focusModes.length > 0;
   const hasAnyCameraCap =
     hasFocusCaps || Boolean(camera.caps.zoom) || Boolean(camera.caps.focusDistance);
+  const landscape = Boolean(
+    camera.streamInfo && camera.streamInfo.width > camera.streamInfo.height
+  );
+  // 横屏提示只对手机（触屏）有意义；电脑摄像头本来就是横屏
+  const phoneLayout =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const landscapeWarn = live && source === 'camera' && landscape && phoneLayout;
+  const wideZoom =
+    camera.caps.zoom && camera.caps.zoom.min < 0.999 ? camera.caps.zoom : null;
 
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2">
@@ -157,6 +181,14 @@ export function VideoCoachStage({
           )}
         </div>
 
+        {/* Landscape stream warning (portrait placement gives the tall system-camera-like FOV) */}
+        {landscapeWarn && (
+          <div className="absolute top-11 left-2.5 right-2.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-100 text-[11px] leading-snug px-2.5 py-1.5 backdrop-blur-md pointer-events-none">
+            画面是横屏（{camera.streamInfo?.width}×{camera.streamInfo?.height}），纵向拍不全全身：
+            请把手机<strong className="font-bold">竖起来竖放</strong>；仍横屏可在「对焦 / 画面」里换镜头或旋转 90°。
+          </div>
+        )}
+
         {/* Center hint when not live */}
         {!live && (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-5 gap-3">
@@ -204,7 +236,11 @@ export function VideoCoachStage({
         {/* Live telemetry overlays */}
         {live && (
           <>
-            <div className="absolute left-2.5 top-11 flex flex-col gap-1.5 items-start pointer-events-none">
+            <div
+              className={`absolute left-2.5 ${
+                landscapeWarn ? 'top-[76px]' : 'top-11'
+              } flex flex-col gap-1.5 items-start pointer-events-none`}
+            >
               {ready && phase && (
                 <span className="px-2 py-1 rounded-lg text-[11px] font-bold bg-[#38BDF8]/20 border border-sky-400/40 text-sky-200 backdrop-blur-md">
                   {PHASE_LABEL[phase] || phase}
@@ -339,9 +375,66 @@ export function VideoCoachStage({
           </div>
           {panelOpen && (
             <>
+              {/* stream info + lens switch + rotation */}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-[#7C8797]">
+                  <span className="tabular-nums">
+                    {camera.streamInfo
+                      ? `画面 ${camera.streamInfo.width}×${camera.streamInfo.height} · ${
+                          landscape ? '横屏（请竖放手机）' : '竖屏'
+                        }`
+                      : '正在读取画面尺寸…'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!live}
+                    onClick={camera.rotate}
+                    className="min-h-7 px-2 rounded-lg text-[11px] text-[#9AA5B4] bg-white/[0.04] border border-white/8 disabled:opacity-40"
+                  >
+                    旋转 90°（当前 {camera.rotation}°）
+                  </button>
+                </div>
+                {camera.devices.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] text-[#9AA5B4] mr-1">镜头</span>
+                    <button
+                      type="button"
+                      disabled={!live}
+                      onClick={() => camera.setDevice(null)}
+                      className={`min-h-7 px-2 rounded-lg text-[11px] font-semibold border disabled:opacity-40 ${
+                        camera.deviceId === null
+                          ? 'bg-[#C8F53B]/15 border-[#C8F53B]/45 text-[#C8F53B]'
+                          : 'bg-white/[0.04] border-white/8 text-[#9AA5B4]'
+                      }`}
+                    >
+                      自动
+                    </button>
+                    {camera.devices.map((d, i) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        disabled={!live}
+                        onClick={() => camera.setDevice(d.id)}
+                        title={d.label}
+                        className={`min-h-7 px-2 rounded-lg text-[11px] font-semibold border disabled:opacity-40 ${
+                          camera.deviceId === d.id
+                            ? 'bg-[#C8F53B]/15 border-[#C8F53B]/45 text-[#C8F53B]'
+                            : 'bg-white/[0.04] border-white/8 text-[#9AA5B4]'
+                        }`}
+                      >
+                        {shortDeviceLabel(d.label, i)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               {!hasAnyCameraCap ? (
                 <p className="text-[11px] leading-relaxed text-[#7C8797]">
-                  当前摄像头未开放网页调焦（电脑摄像头常见）。近距离看不全时请把手机放远一点，让全身进入画面；手机后置摄像头通常支持自动 / 单次 / 手动对焦。
+                  当前镜头未开放网页调焦 / 变焦（电脑摄像头常见）。
+                  {camera.devices.length > 1
+                    ? '可以先点上面的「镜头」逐个试，找到视角最广的后置镜头；'
+                    : ''}
+                  近距离看不全时请把手机竖放并放远一点，让全身进入画面；手机后置摄像头通常支持自动 / 单次 / 手动对焦。
                 </p>
               ) : (
                 <>
@@ -351,21 +444,46 @@ export function VideoCoachStage({
                     </p>
                   )}
                   {camera.caps.zoom && (
-                    <label className="flex items-center gap-2 text-[11px] text-[#9AA5B4]">
-                      <span className="shrink-0 w-10">视野</span>
-                      <input
-                        type="range"
-                        min={camera.caps.zoom.min}
-                        max={camera.caps.zoom.max}
-                        step={camera.caps.zoom.step}
-                        value={camera.zoom}
-                        onChange={(e) => camera.setZoom(Number(e.target.value))}
-                        className="flex-1 accent-[#C8F53B]"
-                      />
-                      <span className="shrink-0 w-12 text-right tabular-nums text-[#E4EAF1]">
-                        {camera.zoom.toFixed(1)}x
-                      </span>
-                    </label>
+                    <div className="space-y-1">
+                      {wideZoom && (
+                        <div className="flex flex-wrap items-center gap-1 text-[11px] text-[#9AA5B4]">
+                          <span className="w-10 shrink-0">倍率</span>
+                          {[
+                            { v: wideZoom.min, label: `${wideZoom.min.toFixed(1)}x 广角` },
+                            ...(wideZoom.max >= 1 ? [{ v: 1, label: '1x' }] : []),
+                          ].map((p) => (
+                            <button
+                              key={p.v}
+                              type="button"
+                              disabled={!live}
+                              onClick={() => camera.setZoom(p.v)}
+                              className={`min-h-7 px-2 rounded-lg text-[11px] font-semibold border disabled:opacity-40 ${
+                                Math.abs(camera.zoom - p.v) < 0.05
+                                  ? 'bg-[#C8F53B]/15 border-[#C8F53B]/45 text-[#C8F53B]'
+                                  : 'bg-white/[0.04] border-white/8 text-[#9AA5B4]'
+                              }`}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <label className="flex items-center gap-2 text-[11px] text-[#9AA5B4]">
+                        <span className="shrink-0 w-10">视野</span>
+                        <input
+                          type="range"
+                          min={camera.caps.zoom.min}
+                          max={camera.caps.zoom.max}
+                          step={camera.caps.zoom.step}
+                          value={camera.zoom}
+                          onChange={(e) => camera.setZoom(Number(e.target.value))}
+                          className="flex-1 accent-[#C8F53B]"
+                        />
+                        <span className="shrink-0 w-12 text-right tabular-nums text-[#E4EAF1]">
+                          {camera.zoom.toFixed(1)}x
+                        </span>
+                      </label>
+                    </div>
                   )}
                   {camera.caps.focusDistance && (
                     <label className="flex items-center gap-2 text-[11px] text-[#9AA5B4]">
@@ -395,7 +513,7 @@ export function VideoCoachStage({
                       onClick={camera.resetCamera}
                       className="min-h-7 px-2 rounded-lg text-[11px] text-[#9AA5B4] bg-white/[0.04] border border-white/8 disabled:opacity-40"
                     >
-                      重置对焦 / 视野
+                      重置对焦 / 视野 / 旋转
                     </button>
                   </div>
                 </>

@@ -64,6 +64,7 @@ class PoseFrame:
     sh_y_l: float = 0.0
     sh_y_r: float = 0.0
     sh_dy_lr: float = 0.0            # |left - right shoulder y| (symmetry)
+    sh_w: float = 0.0                # shoulder width in height units (body-scale proxy)
     vis: float = 0.0                 # overall mean visibility
 
 
@@ -79,8 +80,12 @@ def _angle(a, b, c) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, c_))))
 
 
-def raw_features(pts) -> dict:
-    """Compute unsmoothed features from 33 landmarks [(x, y, vis)]."""
+def raw_features(pts, aspect: float = 0.5625) -> dict:
+    """Compute unsmoothed features from 33 landmarks [(x, y, vis)].
+
+    ``aspect`` = frame width / height; used to put x distances into the same
+    (height-normalised) units as y so body-scale estimates are isotropic.
+    """
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
     vis = [p[2] for p in pts]
@@ -109,6 +114,7 @@ def raw_features(pts) -> dict:
         an_vis=min(vis[L_AN], vis[R_AN]),
         sh_y_l=ys[L_SH], sh_y_r=ys[R_SH],
         sh_dy_lr=abs(ys[L_SH] - ys[R_SH]),
+        sh_w=math.hypot((xs[L_SH] - xs[R_SH]) * aspect, ys[L_SH] - ys[R_SH]),
         vis=sum(vis) / len(vis),
     )
 
@@ -124,7 +130,7 @@ class FeatureSmoother:
     KEYS = ("sh_x", "sh_y", "hip_x", "hip_y", "kn_y", "an_y", "tl", "dy",
             "elb", "elb_l", "elb_r", "arm", "arm_l", "arm_r",
             "wr_vis", "sh_vis", "hip_vis", "an_vis", "sh_y_l", "sh_y_r",
-            "sh_dy_lr", "vis")
+            "sh_dy_lr", "sh_w", "vis")
 
     def __init__(self, alpha: float = 0.45):
         self.alpha = alpha

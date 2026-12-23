@@ -22,17 +22,38 @@ export interface CameraCaps {
   zoom?: CameraRange;
 }
 
+export interface CameraDeviceInfo {
+  id: string;
+  label: string;
+}
+
+export interface CameraStreamInfo {
+  width: number;
+  height: number;
+}
+
 export interface CameraControls {
   caps: CameraCaps;
   focusMode: string;
   zoom: number;
   focusDistance: number | null;
   busy: boolean;
+  /** Extra frame rotation in degrees (0 / 90 / 180 / 270) applied to preview + analysis. */
+  rotation: number;
+  /** Actual resolution of the camera stream (from the <video> element). */
+  streamInfo: CameraStreamInfo | null;
+  /** All video input devices exposed by the browser (some phones expose several rear lenses). */
+  devices: CameraDeviceInfo[];
+  /** null = auto (facingMode: environment). */
+  deviceId: string | null;
   setFocusMode: (mode: string) => void;
   /** One-shot autofocus (also triggered by tapping the preview). */
   triggerFocus: () => void;
   setZoom: (v: number) => void;
   setFocusDistance: (v: number) => void;
+  setRotation: (deg: number) => void;
+  rotate: () => void;
+  setDevice: (id: string | null) => void;
   resetCamera: () => void;
 }
 
@@ -105,6 +126,13 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
   const [zoom, setZoomState] = useState(1);
   const [focusDistance, setFocusDistanceState] = useState<number | null>(null);
   const [cameraBusy, setCameraBusy] = useState(false);
+  const [rotation, setRotationState] = useState(0);
+  const rotationRef = useRef(0);
+  const [streamInfo, setStreamInfo] = useState<CameraStreamInfo | null>(null);
+  const [devices, setDevices] = useState<CameraDeviceInfo[]>([]);
+  const [deviceId, setDeviceIdState] = useState<string | null>(null);
+  /** User-picked zoom (null = auto: use the widest the lens supports, e.g. 0.6x ultra-wide). */
+  const zoomPrefRef = useRef<number | null>(null);
 
   // keep latest callbacks without re-opening the socket
   const cbRef = useRef({ onState, onEvent, onSummary });
@@ -153,12 +181,26 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
     })();
   }, [applyTrack]);
 
+  /** Tell the server the current lens multiplier so it can rescale pose thresholds. */
+  const sendScale = useCallback((v: number) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(JSON.stringify({ action: 'scale', value: v }));
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
   const setZoom = useCallback(
     (v: number) => {
+      zoomPrefRef.current = v;
       setZoomState(v);
       void applyTrack({ zoom: v });
+      sendScale(v);
     },
-    [applyTrack]
+    [applyTrack, sendScale]
   );
 
   const setFocusDistance = useCallback(
@@ -170,19 +212,38 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
     [applyTrack]
   );
 
+  const setRotation = useCallback((deg: number) => {
+    const d = ((Math.round(deg / 90) * 90) % 360 + 360) % 360;
+    rotationRef.current = d;
+    setRotationState(d);
+  }, []);
+
+  const rotate = useCallback(() => {
+    setRotation(rotationRef.current + 90);
+  }, [setRotation]);
+
+  const setDevice = useCallback((id: string | null) => {
+    setDeviceIdState(id || null);
+  }, []);
+
   const resetCamera = useCallback(() => {
     setCameraBusy(true);
     void (async () => {
-      await applyTrack({ zoom: 1 });
-      setZoomState(1);
+      zoomPrefRef.current = null;
+      const widest =
+        cameraCaps.zoom && cameraCaps.zoom.min < 0.999 ? cameraCaps.zoom.min : 1;
+      await applyTrack({ zoom: widest });
+      setZoomState(widest);
+      sendScale(widest);
       setFocusDistanceState(null);
+      setRotation(0);
       if (cameraCaps.focusModes.includes('continuous')) {
         const ok = await applyTrack({ focusMode: 'continuous' });
         if (ok) setFocusModeState('continuous');
       }
       setCameraBusy(false);
     })();
-  }, [applyTrack, cameraCaps.focusModes]);
+  }, [applyTrack, cameraCaps.focusModes, cameraCaps.zoom, setRotation, sendScale]);
 
   const restart = useCallback(() => setNonce((n) => n + 1), []);
 
@@ -229,6 +290,7 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
     setZoomState(1);
     setFocusDistanceState(null);
     setCameraBusy(false);
+    setStreamInfo(null);
     trackRef.current = null;
 
     const cleanup = () => {
@@ -249,6 +311,7 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
       }
       wsRef.current = null;
       trackRef.current = null;
+      setStreamInfo(null);
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
         stream = null;
@@ -392,15 +455,56 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
             );
             return;
           }
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: {
-              facingMode: { ideal: 'environment' },
-              width: { ideal: 720 },
+          // 竖屏 3:4（960×1280）：和系统相机拍照模式一样用满传感器纵向视野，
+          // 比 9:16 的窄裁切看得更全；部分机型/浏览器忽略竖屏请求时下方会再尝试纠正。
+          const baseConstraints = (): MediaTrackConstraints => {
+            const v: MediaTrackConstraints = {
+              width: { ideal: 960 },
               height: { ideal: 1280 },
+              aspectRatio: { ideal: 0.75 },
               frameRate: { ideal: 15, max: 20 },
-            },
-          });
+            };
+            if (deviceId) v.deviceId = { exact: deviceId };
+            else v.facingMode = { ideal: 'environment' };
+            return v;
+          };
+          const openCamera = async (): Promise<MediaStream> => {
+            try {
+              return await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: baseConstraints(),
+              });
+            } catch (err) {
+              const name = (err as { name?: string })?.name || '';
+              if (deviceId && (name === 'OverconstrainedError' || name === 'NotFoundError')) {
+                // 之前选的镜头不在了 -> 退回自动后置
+                const v = baseConstraints();
+                delete (v as { deviceId?: unknown }).deviceId;
+                v.facingMode = { ideal: 'environment' };
+                return await navigator.mediaDevices.getUserMedia({ audio: false, video: v });
+              }
+              if (name === 'OverconstrainedError' || name === 'TypeError') {
+                const v = baseConstraints();
+                delete (v as { aspectRatio?: unknown }).aspectRatio;
+                return await navigator.mediaDevices.getUserMedia({ audio: false, video: v });
+              }
+              throw err;
+            }
+          };
+          stream = await openCamera();
+
+          // list video inputs (some phones expose multiple rear lenses: main / ultra-wide)
+          try {
+            const all = await navigator.mediaDevices.enumerateDevices();
+            setDevices(
+              all
+                .filter((d) => d.kind === 'videoinput' && d.deviceId)
+                .map((d) => ({ id: d.deviceId, label: d.label || '摄像头' }))
+            );
+          } catch {
+            // ignore
+          }
+
           // Inspect focus / zoom capabilities and start in continuous AF when available.
           const vtrack = stream.getVideoTracks()[0] ?? null;
           trackRef.current = vtrack;
@@ -421,13 +525,51 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
                     (m): m is string => typeof m === 'string'
                   )
                 : [];
+              const zoomCaps = toRange(rawCaps.zoom);
               const caps: CameraCaps = {
                 focusModes: modes,
                 focusDistance: toRange(rawCaps.focusDistance),
-                zoom: toRange(rawCaps.zoom),
+                zoom: zoomCaps,
               };
               setCameraCaps(caps);
-              if (typeof rawSettings.zoom === 'number') setZoomState(rawSettings.zoom);
+
+              // 优先用最广视角：支持 0.6x 超广角时默认拉到最小倍率（等同系统相机 0.6x）
+              const widest = zoomCaps && zoomCaps.min < 0.999 ? zoomCaps.min : 1;
+              const pref = zoomPrefRef.current;
+              const startZoom =
+                pref !== null && zoomCaps && pref >= zoomCaps.min - 1e-6 && pref <= zoomCaps.max + 1e-6
+                  ? pref
+                  : zoomCaps && zoomCaps.min < 0.999
+                  ? widest
+                  : typeof rawSettings.zoom === 'number'
+                  ? rawSettings.zoom
+                  : 1;
+              setZoomState(startZoom);
+              sendScale(startZoom);
+              if (zoomCaps && Math.abs(startZoom - (typeof rawSettings.zoom === 'number' ? rawSettings.zoom : 1)) > 1e-3) {
+                try {
+                  await vtrack.applyConstraints({
+                    advanced: [{ zoom: startZoom }],
+                  } as unknown as MediaTrackConstraints);
+                } catch {
+                  // ignore
+                }
+              }
+
+              // 若浏览器仍给了横屏流，尝试强制回竖屏 3:4（不改设备时）
+              const s = (vtrack.getSettings?.() ?? {}) as { width?: number; height?: number };
+              if (s.width && s.height && s.width > s.height) {
+                try {
+                  await vtrack.applyConstraints({
+                    width: { ideal: 960 },
+                    height: { ideal: 1280 },
+                    aspectRatio: { ideal: 0.75 },
+                  } as MediaTrackConstraints);
+                } catch {
+                  // ignore — keep landscape stream, UI will show a hint
+                }
+              }
+
               const startMode = modes.includes('continuous')
                 ? 'continuous'
                 : typeof rawSettings.focusMode === 'string'
@@ -449,6 +591,14 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
           }
           video.srcObject = stream;
           await video.play();
+          const publishInfo = () => {
+            if (!video) return;
+            const w = video.videoWidth;
+            const h = video.videoHeight;
+            if (w > 0 && h > 0) setStreamInfo({ width: w, height: h });
+          };
+          publishInfo();
+          video.addEventListener('resize', publishInfo);
         }
       } catch (e) {
         if (cancelled) return;
@@ -483,14 +633,31 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
         if (video.readyState < 2 || video.videoWidth === 0) return;
         const vw = video.videoWidth;
         const vh = video.videoHeight;
-        const scale = Math.min(1, MAX_FRAME_H / vh);
-        const cw = Math.max(2, Math.round((vw * scale) / 2) * 2);
-        const ch = Math.max(2, Math.round((vh * scale) / 2) * 2);
+        // 按长边缩到 ≤640（竖屏 960×1280 → 480×640；横屏 1280×720 → 640×360）
+        const scale = Math.min(1, MAX_FRAME_H / Math.max(vw, vh));
+        const bw = Math.max(2, Math.round((vw * scale) / 2) * 2);
+        const bh = Math.max(2, Math.round((vh * scale) / 2) * 2);
+        const rot = rotationRef.current;
+        const swap = rot === 90 || rot === 270;
+        const cw = swap ? bh : bw;
+        const ch = swap ? bw : bh;
         if (captureCanvas.width !== cw || captureCanvas.height !== ch) {
           captureCanvas.width = cw;
           captureCanvas.height = ch;
         }
-        ctx.drawImage(video, 0, 0, cw, ch);
+        ctx.save();
+        if (rot === 90) {
+          ctx.translate(cw, 0);
+          ctx.rotate(Math.PI / 2);
+        } else if (rot === 180) {
+          ctx.translate(cw, ch);
+          ctx.rotate(Math.PI);
+        } else if (rot === 270) {
+          ctx.translate(0, ch);
+          ctx.rotate(-Math.PI / 2);
+        }
+        ctx.drawImage(video, 0, 0, bw, bh);
+        ctx.restore();
 
         // mirror the frame into the visible preview canvas
         const pv = previewRef.current;
@@ -556,7 +723,7 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
       cleanup();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, exercise, target, source, file, fileStartSec, token, nonce]);
+  }, [active, exercise, target, source, file, fileStartSec, token, nonce, deviceId]);
 
   // track current status for the onclose handler
   const statusRef = useRef<VideoCoachStatus>(status);
@@ -577,10 +744,17 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
       zoom,
       focusDistance,
       busy: cameraBusy,
+      rotation,
+      streamInfo,
+      devices,
+      deviceId,
       setFocusMode,
       triggerFocus,
       setZoom,
       setFocusDistance,
+      setRotation,
+      rotate,
+      setDevice,
       resetCamera,
     },
   };

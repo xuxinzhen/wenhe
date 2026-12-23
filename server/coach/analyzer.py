@@ -184,11 +184,17 @@ class Segment:
 
 
 class Analyzer:
-    def __init__(self, cfg=None, fps: float = 30.0, expected: Optional[str] = None):
+    def __init__(self, cfg=None, fps: float = 30.0, expected: Optional[str] = None,
+                 scale: float = 1.0):
         self.cfg = dict(CFG)
         if cfg:
             self.cfg.update(cfg)
         self.fps = fps
+        # Camera focal multiplier reported by the client (1.0 = main lens as in
+        # the reference clip, 0.6 = ultra-wide, 2.0 = 2x digital zoom).  Features
+        # are rescaled about the image centre so thresholds stay valid.
+        self.scale = float(scale or 1.0)
+        self._inv = self._inv_scale(self.scale)
         # When serving a single-exercise set (居家三件套), frames that belong to
         # another exercise family are ignored instead of opening extra segments.
         self.expected = expected
@@ -208,7 +214,32 @@ class Analyzer:
         self.frame_labels: list = []
 
     # ---- public API -------------------------------------------------------
+    @staticmethod
+    def _inv_scale(scale: float) -> float:
+        s = max(0.25, min(4.0, float(scale or 1.0)))
+        return 1.0 / s
+
+    def set_scale(self, scale: float):
+        """Update the camera focal multiplier (0.6 = ultra-wide, 1.0 = main)."""
+        self.scale = float(scale or 1.0)
+        self._inv = self._inv_scale(self.scale)
+
+    def _rescale(self, f: PoseFrame) -> PoseFrame:
+        """Map features from the current lens back to the 1x reference space."""
+        k = self._inv
+        if not f.ok or abs(k - 1.0) < 0.03:
+            return f
+        import copy
+        g = copy.copy(f)
+        for attr in ("sh_x", "hip_x", "sh_y", "hip_y", "kn_y", "an_y", "sh_y_l", "sh_y_r"):
+            setattr(g, attr, 0.5 + (getattr(f, attr) - 0.5) * k)
+        g.tl = f.tl * k
+        g.dy = f.dy * k
+        g.sh_dy_lr = f.sh_dy_lr * k
+        return g
+
     def update(self, t: float, f: PoseFrame):
+        f = self._rescale(f)
         fam, phase = classify(f)
         if self.expected and fam is not None and fam != self.expected:
             fam, phase = None, None

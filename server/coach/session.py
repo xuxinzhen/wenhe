@@ -56,7 +56,7 @@ class CoachSession:
     """Thread-safe single-exercise live analyzer."""
 
     def __init__(self, exercise: str = "pushup", model_path: str = DEFAULT_MODEL,
-                 target: Optional[int] = None):
+                 target: Optional[int] = None, scale: float = 1.0):
         if exercise not in EXERCISES:
             raise ValueError(f"unsupported exercise: {exercise}")
         self.exercise = exercise
@@ -64,6 +64,7 @@ class CoachSession:
         self.expected = self.spec["expected"]
         self.kind = self.spec["kind"]
         self.target = target
+        self.scale = float(scale or 1.0)
         self.engine = PoseEngine(model_path)
         self._lock = threading.Lock()
         self.t0: Optional[float] = None
@@ -83,13 +84,21 @@ class CoachSession:
         # 打气：连续无事件时定期给一句鼓励（由客户端按 target 进度触发即可）
 
     # ------------------------------------------------------------------ core
+    def set_scale(self, scale: float):
+        """Camera focal multiplier from the client (0.6 = ultra-wide)."""
+        with self._lock:
+            self.scale = float(scale or 1.0)
+            if self.an is not None:
+                self.an.set_scale(self.scale)
+
     def _ensure_analyzer(self):
         if self.an is None:
             self.an = Analyzer(cfg=scaled_cfg(self.fps_ema, self.expected), fps=self.fps_ema,
-                               expected=self.expected)
+                               expected=self.expected, scale=self.scale)
         else:
             self.an.cfg.update(scaled_cfg(self.fps_ema, self.expected))
             self.an.fps = self.fps_ema
+            self.an.set_scale(self.scale)
 
     def process(self, data: bytes) -> dict:
         with self._lock:

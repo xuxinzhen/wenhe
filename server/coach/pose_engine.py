@@ -50,7 +50,7 @@ class PoseEngine:
         if res.pose_landmarks:
             lms = res.pose_landmarks[0]
             pts = [(float(p.x), float(p.y), float(p.visibility)) for p in lms]
-            raw = raw_features(pts)
+            raw = raw_features(pts, aspect=(bgr.shape[1] / max(1, bgr.shape[0])))
             sm = self.smoother.update(raw)
             f.ok = True
             f.pts = pts
