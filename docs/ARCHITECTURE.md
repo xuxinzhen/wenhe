@@ -162,6 +162,8 @@ server/
 - 三件套的步骤、组间休息、结算、写入日历全部沿用原流程；**仅把「计数来源」从节拍定时器换成服务端状态**：
   - `videoMode` 时跳过 reps 节拍 `useEffect` 与 plank 倒计时 `useEffect`；
   - `useVideoCoach` 在 `phase==='active' && !isPaused && !waitingLeadIn` 时开启：`getUserMedia({facingMode:'environment', 720×1280, 15fps})` → 离屏 canvas 缩放/JPEG → WS 发送；同一 canvas 同步绘制到可见 `<canvas>` 做预览；
+  - **沉浸式大画面**：`videoMode && phase==='active'` 时主内容区改为不滚动的 `flex-1 min-h-0` 布局，舞台预览占满剩余高度（390×844 手机上约 366×500），`<canvas>` 用 `object-contain` **完整显示 9:16 画面不再裁切**；计数、阶段徽标、纠姿气泡叠在预览底部；重复的大号遥测区与语音字幕条在该阶段隐藏，把空间让给摄像头；
+  - **对焦 / 视野控制**：`useVideoCoach.camera` 读取 `track.getCapabilities()` 的 `focusMode / focusDistance / zoom`，支持「自动 / 单次 / 手动」对焦（单次也可轻点画面触发）、手动焦距滑块、视野缩放滑块、一键重置；桌面摄像头等不支持的设备会显示提示。近距离对不上焦或拍不全全身时，可单次对焦 / 拉广角 / 把手机放远；
   - 背压：每帧 `inFlight`，收到 state 才发下一帧；服务端落后 >2.5 s 自动丢弃在途标记；
   - 收到 `rep` 事件：用语音包 `rep_N` 报数（沿用最后 3 个/最后 1 个/过半提示的优先级逻辑）+ 节拍音；
   - 收到 `form / praise / milestone / segment_start`：优先按事件里的 `voice_key`（`coach_*`）播放**语音包固定音频**（`local-sapi` 本地合成包 / 后续替换为真人语音）；若 `voice_key` 缺失（如未覆盖的语句）才回退 `new Audio('/api/tts?text=...')` 服务端动态合成。若语音包正在报数则顺延 650ms 再播纠姿提示；舞台气泡同时展示长句；
@@ -269,8 +271,8 @@ server/
 | `server/**` | 新增 | 本机服务端：认证、存储、证书、TTS、姿态分析会话、WebSocket |
 | `src/api/server.ts` | 新增 | 前端 API/WS/TTS 客户端与 token 存储 |
 | `src/components/LoginView.tsx` | 新增 | 手机号登录页 |
-| `src/components/VideoCoachStage.tsx` | 新增 | 视频陪练舞台（预览/计数/纠姿气泡/视频模拟/降级） |
-| `src/hooks/useVideoCoach.ts` | 新增 | 摄像头采集 → JPEG → WS 的实时链路 |
+| `src/components/VideoCoachStage.tsx` | 新增 | 视频陪练舞台（沉浸式预览/计数/纠姿气泡/对焦与视野控制/视频模拟/降级） |
+| `src/hooks/useVideoCoach.ts` | 新增 | 摄像头采集 → JPEG → WS 的实时链路 + 对焦/缩放控制 |
 | `src/components/HomeGuidedWorkoutOverlay.tsx` | 修改 | 三件套接入 `coachMode`，视频模式替换节拍计数 |
 | `src/components/TrainView.tsx` | 修改 | 三件套入口：视频陪练主按钮 + 免看屏语音次按钮 |
 | `src/App.tsx` | 修改 | 登录门禁、按用户本地缓存、服务端状态同步、用户信息/退出 |

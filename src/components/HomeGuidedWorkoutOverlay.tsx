@@ -205,6 +205,7 @@ export function HomeGuidedWorkoutOverlay({
   const [coachFile, setCoachFile] = useState<File | null>(null);
   const [coachFileStart, setCoachFileStart] = useState(0);
   const videoMode = config.coachMode === 'video' && !forceVoiceMode;
+  const immersiveVideo = videoMode && phase === 'active';
 
   const currentStep = steps[stepIdx] ?? steps[0];
   const nextStep = steps[stepIdx + 1];
@@ -1111,7 +1112,13 @@ export function HomeGuidedWorkoutOverlay({
       </div>
 
       {/* Main Content Body */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col justify-between gap-4 max-w-xl w-full mx-auto">
+      <div
+        className={
+          immersiveVideo
+            ? 'flex-1 min-h-0 overflow-hidden px-3 py-2 flex flex-col gap-2 max-w-xl w-full mx-auto'
+            : 'flex-1 overflow-y-auto px-4 py-4 flex flex-col justify-between gap-4 max-w-xl w-full mx-auto'
+        }
+      >
         {phase === 'summary' ? (
           <div className="my-auto space-y-5">
             <div className="text-center space-y-2">
@@ -1252,6 +1259,7 @@ export function HomeGuidedWorkoutOverlay({
                 poseMs={videoCoach.poseMs}
                 reps={currentRep}
                 holdSec={plankElapsed}
+                camera={videoCoach.camera}
                 onRestart={videoCoach.restart}
                 onUseVoice={() => setForceVoiceMode(true)}
                 onManualAdd={
@@ -1292,7 +1300,7 @@ export function HomeGuidedWorkoutOverlay({
             )}
 
             {/* Live Companion Voice Caption Strip */}
-            {voiceOn && (
+            {voiceOn && !immersiveVideo && (
               <div
                 className={`rounded-2xl border px-3.5 py-2.5 flex items-center gap-2.5 shrink-0 transition-colors ${
                   speakingCue
@@ -1321,7 +1329,8 @@ export function HomeGuidedWorkoutOverlay({
               </div>
             )}
 
-            {/* Giant Readable Center Telemetry Display */}
+            {/* Giant Readable Center Telemetry Display (video mode shows it inside the stage) */}
+            {!immersiveVideo && (
             <div className="flex-1 flex flex-col items-center justify-center text-center py-2">
               {phase === 'prep' && (
                 <div className="space-y-3">
@@ -1470,6 +1479,7 @@ export function HomeGuidedWorkoutOverlay({
                 </div>
               )}
             </div>
+            )}
 
             {/* Bottom Thumb Controls */}
             <div className="grid grid-cols-2 gap-3 shrink-0">

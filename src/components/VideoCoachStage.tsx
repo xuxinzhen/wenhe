@@ -1,8 +1,10 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import {
   Activity,
   Camera,
   FileVideo,
+  Focus,
+  ChevronDown,
   Loader2,
   RefreshCw,
   Video,
@@ -11,7 +13,11 @@ import {
   Plus,
 } from 'lucide-react';
 import type { CoachState } from '../api/server';
-import type { CoachSource, VideoCoachStatus } from '../hooks/useVideoCoach';
+import type {
+  CameraControls,
+  CoachSource,
+  VideoCoachStatus,
+} from '../hooks/useVideoCoach';
 import { formatClock } from '../data/plankData';
 
 interface VideoCoachStageProps {
@@ -32,6 +38,7 @@ interface VideoCoachStageProps {
   poseMs: number;
   reps: number;
   holdSec: number;
+  camera: CameraControls;
   onRestart: () => void;
   onUseVoice: () => void;
   onManualAdd?: () => void;
@@ -43,6 +50,12 @@ const PHASE_LABEL: Record<string, string> = {
   hold: '保持中',
   w: 'W 字',
   y: 'Y 字',
+};
+
+const FOCUS_LABEL: Record<string, string> = {
+  continuous: '自动',
+  'single-shot': '单次',
+  manual: '手动',
 };
 
 /**
@@ -68,11 +81,15 @@ export function VideoCoachStage({
   poseMs,
   reps,
   holdSec,
+  camera,
   onRestart,
   onUseVoice,
   onManualAdd,
 }: VideoCoachStageProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [focusHint, setFocusHint] = useState(false);
+  // 默认收起，只保留一行对焦模式按钮，把高度让给摄像头预览；点「对焦 / 画面」展开滑块
+  const [panelOpen, setPanelOpen] = useState(false);
   const live = status === 'live';
   const form = coachState?.form;
   const phase = coachState?.phase || '';
@@ -82,16 +99,30 @@ export function VideoCoachStage({
       ? 'bg-amber-500/15 border-amber-400/45 text-amber-100'
       : 'bg-[#C8F53B]/12 border-[#C8F53B]/40 text-[#E9FFA8]';
 
+  const handleFocusTap = () => {
+    if (!live || source !== 'camera') return;
+    camera.triggerFocus();
+    setFocusHint(true);
+    window.setTimeout(() => setFocusHint(false), 900);
+  };
+
+  const hasFocusCaps = camera.caps.focusModes.length > 0;
+  const hasAnyCameraCap =
+    hasFocusCaps || Boolean(camera.caps.zoom) || Boolean(camera.caps.focusDistance);
+
   return (
-    <div className="space-y-2.5 shrink-0">
-      <div className="relative rounded-3xl overflow-hidden bg-[#0D1015] border border-white/10 mx-auto w-full max-w-[300px] aspect-[3/4]">
+    <div className="flex-1 min-h-0 flex flex-col gap-2">
+      <div className="relative flex-1 min-h-0 w-full rounded-3xl overflow-hidden bg-black border border-white/10">
         <canvas
           ref={previewRef}
-          className={`w-full h-full object-cover ${live ? 'opacity-100' : 'opacity-25'}`}
+          onClick={handleFocusTap}
+          className={`w-full h-full object-contain ${
+            live ? 'opacity-100' : 'opacity-25'
+          } ${live && source === 'camera' ? 'cursor-pointer' : ''}`}
         />
 
         {/* Top status row */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
           <span
             className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 backdrop-blur-md border ${
               live
@@ -173,7 +204,7 @@ export function VideoCoachStage({
         {/* Live telemetry overlays */}
         {live && (
           <>
-            <div className="absolute left-2.5 top-11 flex flex-col gap-1.5 items-start">
+            <div className="absolute left-2.5 top-11 flex flex-col gap-1.5 items-start pointer-events-none">
               {ready && phase && (
                 <span className="px-2 py-1 rounded-lg text-[11px] font-bold bg-[#38BDF8]/20 border border-sky-400/40 text-sky-200 backdrop-blur-md">
                   {PHASE_LABEL[phase] || phase}
@@ -201,8 +232,16 @@ export function VideoCoachStage({
               )}
             </div>
 
+            {focusHint && (
+              <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 flex justify-center pointer-events-none">
+                <span className="px-3 py-1.5 rounded-xl text-xs font-bold bg-black/70 border border-[#C8F53B]/50 text-[#C8F53B] backdrop-blur-md">
+                  正在对焦…
+                </span>
+              </div>
+            )}
+
             {/* Bottom gradient: count + coach bubble */}
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3.5 pt-8 pb-3 space-y-2">
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3.5 pt-8 pb-3 space-y-2 pointer-events-none">
               <div className="flex items-end justify-between gap-2">
                 <div className="text-left">
                   <p className="text-[10px] text-[#C8F53B] font-semibold">{label}</p>
@@ -227,7 +266,7 @@ export function VideoCoachStage({
                   <button
                     type="button"
                     onClick={onManualAdd}
-                    className="min-h-9 px-2.5 rounded-xl bg-white/[0.1] border border-white/15 text-[11px] font-semibold text-[#F4F6F8] flex items-center gap-1 backdrop-blur-md shrink-0"
+                    className="min-h-9 px-2.5 rounded-xl bg-white/[0.1] border border-white/15 text-[11px] font-semibold text-[#F4F6F8] flex items-center gap-1 backdrop-blur-md shrink-0 pointer-events-auto"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     手动计 1 次
@@ -246,8 +285,128 @@ export function VideoCoachStage({
         )}
       </div>
 
+      {/* Camera focus / zoom controls (camera source only) */}
+      {source === 'camera' && (
+        <div className="rounded-2xl bg-[#12161D] border border-white/8 px-3 py-2 space-y-2 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setPanelOpen((o) => !o)}
+              className="text-[11px] font-semibold text-[#9AA5B4] flex items-center gap-1 min-h-7"
+            >
+              <Focus className="w-3.5 h-3.5 text-[#C8F53B]" />
+              对焦 / 画面
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${
+                  panelOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+            <div className="flex items-center gap-1.5">
+              {!panelOpen && !hasFocusCaps && (
+                <span className="text-[10px] text-[#7C8797]">点此查看对焦说明</span>
+              )}
+              {hasFocusCaps && (
+                <div className="flex items-center gap-1">
+                  {camera.caps.focusModes.map((mode) => {
+                    const active =
+                      mode === 'single-shot'
+                        ? camera.focusMode === 'single-shot'
+                        : camera.focusMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={!live}
+                        onClick={() =>
+                          mode === 'single-shot'
+                            ? handleFocusTap()
+                            : camera.setFocusMode(mode)
+                        }
+                        className={`min-h-7 px-2 rounded-lg text-[11px] font-semibold border transition-colors disabled:opacity-40 ${
+                          active
+                            ? 'bg-[#C8F53B]/15 border-[#C8F53B]/45 text-[#C8F53B]'
+                            : 'bg-white/[0.04] border-white/8 text-[#9AA5B4]'
+                        }`}
+                      >
+                        {FOCUS_LABEL[mode] || mode}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+          {panelOpen && (
+            <>
+              {!hasAnyCameraCap ? (
+                <p className="text-[11px] leading-relaxed text-[#7C8797]">
+                  当前摄像头未开放网页调焦（电脑摄像头常见）。近距离看不全时请把手机放远一点，让全身进入画面；手机后置摄像头通常支持自动 / 单次 / 手动对焦。
+                </p>
+              ) : (
+                <>
+                  {hasFocusCaps && (
+                    <p className="text-[11px] leading-relaxed text-[#7C8797]">
+                      近距离对不上焦时点「单次」或轻点画面重新对焦，切「手动」可拖焦距滑块调清晰；画面装不下全身时把手机再放远一点，或用「视野」拉广角。
+                    </p>
+                  )}
+                  {camera.caps.zoom && (
+                    <label className="flex items-center gap-2 text-[11px] text-[#9AA5B4]">
+                      <span className="shrink-0 w-10">视野</span>
+                      <input
+                        type="range"
+                        min={camera.caps.zoom.min}
+                        max={camera.caps.zoom.max}
+                        step={camera.caps.zoom.step}
+                        value={camera.zoom}
+                        onChange={(e) => camera.setZoom(Number(e.target.value))}
+                        className="flex-1 accent-[#C8F53B]"
+                      />
+                      <span className="shrink-0 w-12 text-right tabular-nums text-[#E4EAF1]">
+                        {camera.zoom.toFixed(1)}x
+                      </span>
+                    </label>
+                  )}
+                  {camera.caps.focusDistance && (
+                    <label className="flex items-center gap-2 text-[11px] text-[#9AA5B4]">
+                      <span className="shrink-0 w-10">焦距</span>
+                      <input
+                        type="range"
+                        min={camera.caps.focusDistance.min}
+                        max={camera.caps.focusDistance.max}
+                        step={camera.caps.focusDistance.step}
+                        value={
+                          camera.focusDistance ?? camera.caps.focusDistance.min
+                        }
+                        onChange={(e) =>
+                          camera.setFocusDistance(Number(e.target.value))
+                        }
+                        className="flex-1 accent-[#C8F53B]"
+                      />
+                      <span className="shrink-0 w-12 text-right tabular-nums text-[#E4EAF1]">
+                        {(camera.focusDistance ?? camera.caps.focusDistance.min).toFixed(1)}
+                      </span>
+                    </label>
+                  )}
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={!live}
+                      onClick={camera.resetCamera}
+                      className="min-h-7 px-2 rounded-lg text-[11px] text-[#9AA5B4] bg-white/[0.04] border border-white/8 disabled:opacity-40"
+                    >
+                      重置对焦 / 视野
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
       {/* Source selector / demo file row */}
-      <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] shrink-0">
         <button
           type="button"
           onClick={() => onChangeSource('camera')}

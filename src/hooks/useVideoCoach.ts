@@ -9,6 +9,33 @@ import {
 export type CoachSource = 'camera' | 'file';
 export type VideoCoachStatus = 'idle' | 'starting' | 'live' | 'error' | 'ended';
 
+export interface CameraRange {
+  min: number;
+  max: number;
+  step: number;
+}
+
+export interface CameraCaps {
+  /** Focus modes reported by the video track (e.g. continuous / single-shot / manual). */
+  focusModes: string[];
+  focusDistance?: CameraRange;
+  zoom?: CameraRange;
+}
+
+export interface CameraControls {
+  caps: CameraCaps;
+  focusMode: string;
+  zoom: number;
+  focusDistance: number | null;
+  busy: boolean;
+  setFocusMode: (mode: string) => void;
+  /** One-shot autofocus (also triggered by tapping the preview). */
+  triggerFocus: () => void;
+  setZoom: (v: number) => void;
+  setFocusDistance: (v: number) => void;
+  resetCamera: () => void;
+}
+
 export interface UseVideoCoachOptions {
   /** Whether a live session should be running. */
   active: boolean;
@@ -35,6 +62,8 @@ export interface UseVideoCoachResult {
   restart: () => void;
   /** Ask the server to finish the set and return its summary (resolves when done or 600ms). */
   finish: () => void;
+  /** Focus / zoom controls for the live camera track (degrade gracefully when unsupported). */
+  camera: CameraControls;
 }
 
 const TARGET_FPS = 12;
@@ -70,10 +99,90 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
   const [nonce, setNonce] = useState(0);
   const previewRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const trackRef = useRef<MediaStreamTrack | null>(null);
+  const [cameraCaps, setCameraCaps] = useState<CameraCaps>({ focusModes: [] });
+  const [focusMode, setFocusModeState] = useState('');
+  const [zoom, setZoomState] = useState(1);
+  const [focusDistance, setFocusDistanceState] = useState<number | null>(null);
+  const [cameraBusy, setCameraBusy] = useState(false);
 
   // keep latest callbacks without re-opening the socket
   const cbRef = useRef({ onState, onEvent, onSummary });
   cbRef.current = { onState, onEvent, onSummary };
+
+  /** Apply a camera constraint on the active video track (advanced first, then flat). */
+  const applyTrack = useCallback(
+    async (constraint: Record<string, unknown>): Promise<boolean> => {
+      const track = trackRef.current;
+      if (!track) return false;
+      try {
+        await track.applyConstraints({
+          advanced: [constraint],
+        } as unknown as MediaTrackConstraints);
+        return true;
+      } catch {
+        try {
+          await track.applyConstraints(constraint as unknown as MediaTrackConstraints);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    },
+    []
+  );
+
+  const setFocusMode = useCallback(
+    (mode: string) => {
+      setCameraBusy(true);
+      void (async () => {
+        const ok = await applyTrack({ focusMode: mode });
+        if (ok) setFocusModeState(mode);
+        setCameraBusy(false);
+      })();
+    },
+    [applyTrack]
+  );
+
+  const triggerFocus = useCallback(() => {
+    setCameraBusy(true);
+    void (async () => {
+      const ok = await applyTrack({ focusMode: 'single-shot' });
+      if (ok) setFocusModeState('single-shot');
+      setCameraBusy(false);
+    })();
+  }, [applyTrack]);
+
+  const setZoom = useCallback(
+    (v: number) => {
+      setZoomState(v);
+      void applyTrack({ zoom: v });
+    },
+    [applyTrack]
+  );
+
+  const setFocusDistance = useCallback(
+    (v: number) => {
+      setFocusDistanceState(v);
+      setFocusModeState('manual');
+      void applyTrack({ focusMode: 'manual', focusDistance: v });
+    },
+    [applyTrack]
+  );
+
+  const resetCamera = useCallback(() => {
+    setCameraBusy(true);
+    void (async () => {
+      await applyTrack({ zoom: 1 });
+      setZoomState(1);
+      setFocusDistanceState(null);
+      if (cameraCaps.focusModes.includes('continuous')) {
+        const ok = await applyTrack({ focusMode: 'continuous' });
+        if (ok) setFocusModeState('continuous');
+      }
+      setCameraBusy(false);
+    })();
+  }, [applyTrack, cameraCaps.focusModes]);
 
   const restart = useCallback(() => setNonce((n) => n + 1), []);
 
@@ -115,6 +224,12 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
     setState(null);
     setFps(0);
     setPoseMs(0);
+    setCameraCaps({ focusModes: [] });
+    setFocusModeState('');
+    setZoomState(1);
+    setFocusDistanceState(null);
+    setCameraBusy(false);
+    trackRef.current = null;
 
     const cleanup = () => {
       if (sendTimer !== null) window.clearInterval(sendTimer);
@@ -133,6 +248,7 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
         ws = null;
       }
       wsRef.current = null;
+      trackRef.current = null;
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
         stream = null;
@@ -285,6 +401,52 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
               frameRate: { ideal: 15, max: 20 },
             },
           });
+          // Inspect focus / zoom capabilities and start in continuous AF when available.
+          const vtrack = stream.getVideoTracks()[0] ?? null;
+          trackRef.current = vtrack;
+          if (vtrack) {
+            try {
+              const rawCaps = (vtrack.getCapabilities?.() ?? {}) as Record<string, unknown>;
+              const rawSettings = (vtrack.getSettings?.() ?? {}) as Record<string, unknown>;
+              const toRange = (r: unknown): CameraRange | undefined => {
+                if (!r || typeof r !== 'object') return undefined;
+                const o = r as { min?: unknown; max?: unknown; step?: unknown };
+                if (typeof o.max !== 'number' || o.max <= 0) return undefined;
+                const min = typeof o.min === 'number' ? o.min : 0;
+                const step = typeof o.step === 'number' && o.step > 0 ? o.step : 0.1;
+                return { min, max: o.max, step };
+              };
+              const modes = Array.isArray(rawCaps.focusMode)
+                ? (rawCaps.focusMode as unknown[]).filter(
+                    (m): m is string => typeof m === 'string'
+                  )
+                : [];
+              const caps: CameraCaps = {
+                focusModes: modes,
+                focusDistance: toRange(rawCaps.focusDistance),
+                zoom: toRange(rawCaps.zoom),
+              };
+              setCameraCaps(caps);
+              if (typeof rawSettings.zoom === 'number') setZoomState(rawSettings.zoom);
+              const startMode = modes.includes('continuous')
+                ? 'continuous'
+                : typeof rawSettings.focusMode === 'string'
+                ? rawSettings.focusMode
+                : modes[0] || '';
+              setFocusModeState(startMode);
+              if (modes.includes('continuous')) {
+                try {
+                  await vtrack.applyConstraints({
+                    advanced: [{ focusMode: 'continuous' }],
+                  } as unknown as MediaTrackConstraints);
+                } catch {
+                  // ignore — device may reject focusMode in advanced mode
+                }
+              }
+            } catch {
+              // capabilities API unsupported — controls stay hidden
+            }
+          }
           video.srcObject = stream;
           await video.play();
         }
@@ -400,5 +562,26 @@ export function useVideoCoach(opts: UseVideoCoachOptions): UseVideoCoachResult {
   const statusRef = useRef<VideoCoachStatus>(status);
   statusRef.current = status;
 
-  return { status, error, state, previewRef, fps, poseMs, restart, finish };
+  return {
+    status,
+    error,
+    state,
+    previewRef,
+    fps,
+    poseMs,
+    restart,
+    finish,
+    camera: {
+      caps: cameraCaps,
+      focusMode,
+      zoom,
+      focusDistance,
+      busy: cameraBusy,
+      setFocusMode,
+      triggerFocus,
+      setZoom,
+      setFocusDistance,
+      resetCamera,
+    },
+  };
 }
