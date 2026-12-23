@@ -164,7 +164,8 @@ server/
   - `useVideoCoach` 在 `phase==='active' && !isPaused && !waitingLeadIn` 时开启：`getUserMedia({facingMode:'environment', 720×1280, 15fps})` → 离屏 canvas 缩放/JPEG → WS 发送；同一 canvas 同步绘制到可见 `<canvas>` 做预览；
   - 背压：每帧 `inFlight`，收到 state 才发下一帧；服务端落后 >2.5 s 自动丢弃在途标记；
   - 收到 `rep` 事件：用语音包 `rep_N` 报数（沿用最后 3 个/最后 1 个/过半提示的优先级逻辑）+ 节拍音；
-  - 收到 `form / praise / milestone / segment_start`：`new Audio('/api/tts?text=...')` 播放服务端合成语音（若语音包正在报数则顺延 950ms），同时舞台气泡展示长句；
+  - 收到 `form / praise / milestone / segment_start`：优先按事件里的 `voice_key`（`coach_*`）播放**语音包固定音频**（`local-sapi` 本地合成包 / 后续替换为真人语音）；若 `voice_key` 缺失（如未覆盖的语句）才回退 `new Audio('/api/tts?text=...')` 服务端动态合成。若语音包正在报数则顺延 650ms 再播纠姿提示；舞台气泡同时展示长句；
+  - 视频专属提示：视频流 `live` 后播 `coach_camera_ready`；连续 4 s 未检测到人（12 s 冷却）播 `coach_no_person`；平板保持阶段在 7 s / 17 s / 27 s 播 `plank_breath` / `plank_posture` 陪伴语音（错开 5/10/15/20 s 里程碑）；
   - `state.reps` 达到目标 → 900ms 后自动 `finishRepStep`；平板 `state.hold >= target` → 600ms 后 `finishPlankStep`；
   - 兜底：**「手动计 1 次」**（本地偏移量叠加，避免与服务端计数互相覆盖）、**「改用语音节奏」**（摄像头失败时无缝降级）、**「视频文件模拟」**（选本地视频 + 起始秒，桌面演示/无摄像头测试走同一条识别链路）；
   - 非 HTTPS 页面（手机 HTTP 访问）会明确提示原因并引导改用 `https://<Tailscale IP>:8787` 或视频模拟。
@@ -181,6 +182,14 @@ server/
 - 计数累计：`total_reps` 跨段累计，段被关闭重开不会把组内计数清零；`hold_total` 同理。
 - 每帧回传 `metrics`（深度/肘角/节奏/幅度/前滑/晃动）供舞台小标签实时显示。
 
+### 5.4 语音体系（固定语音包 + 本地合成 → 真人语音替换）
+
+- **唯一台词清单**：`src/data/voice_scripts.json`（77 条 = 核心流程 23 + 视频陪练固定提示 29 + 报数 25），前端 `voicePacks.ts` 与合成脚本 `scripts/build_voice_pack.py` 共用；可读版见 [`docs/VOICE_SCRIPT.md`](VOICE_SCRIPT.md)。
+- **视频陪练的提示全部固定化**：`analyzer.py` 的事件带 `voice_key="coach_*"`，`speak` 为固定短句（去掉「第 N 个」变量），HUD `text` 仍可带数字；这样真人语音只需按 29 条固定短句 + 25 条报数录制，不用逐次重录。
+- **本地合成包 `local-sapi`**（默认语音包）：`python scripts/build_voice_pack.py` 读取 JSON，用 Windows SAPI Huihui（rate=205，逐句新建 engine，裁静音 + 峰值归一化）合成到 `public/voices/local-sapi/<id>.wav`，并写 `manifest.json`；`/voices/` 静态托管，PWA 运行时缓存 mp3/wav/json。
+- **回退规则**（`voicePackPlayer.resolveClipUrl`）：旧的内置 48 条 mp3 包（知夏 / 小核）没有 `coach_*` 文件，遇到 `coach_*` 自动回退到 `local-sapi` 的同名 wav；自定义导入包缺条同理；`system-tts` 走 Web Speech；`/api/tts` 仅作动态兜底。
+- **后续显卡生成真人语音**：按 `VOICE_SCRIPT.md` 的 id 批量生成 `<id>.wav|mp3`（推荐 24kHz 单声道），可覆盖 `public/voices/local-sapi/`（`ext` 改 mp3 若用 mp3）重新 `npm run build`，或在 App「语音资源包 → 导入自定义语音包」多选导入即时切换（按文件名自动匹配，缺失自动补齐）。
+
 ### 5.3 实测（Ryzen 7 6800H，CPU，参考视频 720×1280）
 
 | 项目 | 结果 |
@@ -192,6 +201,7 @@ server/
 | 过渡段（24–32 s、45–50 s） | 0 次误计 |
 | 浏览器端到端（Playwright，390×844 移动视口） | 登录 → 三件套视频模式 → 视频模拟推流 → 俯卧撑识别 3 次 + 手动补计 → 自动进组间休息 → 下一项 → 仰卧起坐识别 3 次 + 纠姿气泡 → 状态 PUT 到服务端；`12 FPS`、`16 ms` 实时显示正常 |
 | 登录/同步 | 新手机号自动建用户；状态 PUT/GET 正常；错误 token 401；非法手机号 400；TTS 返回 60 KB wav |
+| 语音事件 | 视频流回放验证：`segment_start→coach_pushup_start/crunch/plank`、`praise→coach_praise_*`、`form→coach_situp_amp / coach_plank_slide`、`milestone→coach_plank_5s`、`segment_end→coach_*_done`、`session_end→coach_session_end`，`speak` 与 77 条清单文本一致 |
 
 ---
 
@@ -248,7 +258,7 @@ server/
 4. **APK 未在本机编译验证**：当前机器没有 JDK / Android SDK，APK 的构建由仓库内的 GitHub Actions 工作流完成；Android 侧改动为配置级（清单权限、网络安全配置、Capacitor 远程地址）。
 5. **HTTPS 证书**：手机必须安装并信任本地 CA；不装 CA 时浏览器可手动「继续访问」，但 APK WebView 会拒绝加载。
 6. **身材照片**仍只存在浏览器 IndexedDB，未随手机号同步到服务端。
-7. **TTS 音色**为 Windows SAPI Huihui，自然度一般；可替换为本地神经 TTS 并保持 `/api/tts` 接口不变。
+7. **TTS 音色**：默认 `local-sapi` 语音包是 Windows SAPI Huihui 本地合成（机械感明显，用于先确认台词内容与节奏）；确定台词后按 `docs/VOICE_SCRIPT.md` 用显卡 TTS 生成真人语音整包替换即可，`/api/tts` 仅作未覆盖语句的动态兜底。
 
 ---
 

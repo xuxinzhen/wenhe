@@ -19,7 +19,7 @@ export function stateKeyFor(phone: string): string {
 
 export const DEFAULT_SETTINGS: GuidanceSettings = {
   voiceEnabled: true,
-  voicePackId: 'zhixia-gentle',
+  voicePackId: 'local-sapi',
   breathGuideEnabled: true,
   breathSoundStyle: 'wave',
   soundEffectsEnabled: true,
@@ -167,7 +167,21 @@ export function hydrateStoredState(
       (!mergedSettings.voicePackId ||
         mergedSettings.voicePackId === 'female-energetic')
     ) {
-      mergedSettings.voicePackId = 'zhixia-gentle';
+      mergedSettings.voicePackId = 'local-sapi';
+    }
+    // One-time migration: previously everyone was on the old default
+    // 'zhixia-gentle' (48 clips, no live-coach lines).  Switch to the complete
+    // local-SAPI pack once so the whole video-coach flow uses one voice.
+    if (mergedSettings.voicePackId === 'zhixia-gentle') {
+      try {
+        const MIGRATION_KEY = 'wenhe_voice_pack_local_sapi_v1';
+        if (window.localStorage.getItem(MIGRATION_KEY) !== '1') {
+          mergedSettings.voicePackId = 'local-sapi';
+          window.localStorage.setItem(MIGRATION_KEY, '1');
+        }
+      } catch {
+        // ignore storage errors
+      }
     }
 
     return {

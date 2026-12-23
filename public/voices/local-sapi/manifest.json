@@ -1,0 +1,631 @@
+{
+  "id": "local-sapi",
+  "name": "本地合成 · 系统女声（体验版）",
+  "shortName": "本地合成",
+  "persona": "Windows 本地 SAPI 合成（Microsoft Huihui），覆盖全部台词：开场/报数/视频陪练纠姿打气/平板里程碑/通关",
+  "version": "1.0",
+  "generator": "Windows SAPI5 · Microsoft Huihui Desktop - Chinese (Simplified) (rate=205) + silence trim + peak normalize",
+  "clipCount": 77,
+  "totalClips": 77,
+  "createdAt": "2026-12-23T02:38:57+00:00",
+  "files": [
+    "session_intro.wav",
+    "countdown_321_go.wav",
+    "pushup_start.wav",
+    "pushup_half.wav",
+    "pushup_next_set.wav",
+    "crunch_transition.wav",
+    "crunch_start.wav",
+    "crunch_half.wav",
+    "crunch_next_set.wav",
+    "plank_transition.wav",
+    "plank_start.wav",
+    "plank_breath.wav",
+    "plank_posture.wav",
+    "plank_half.wav",
+    "plank_last_15.wav",
+    "plank_last_10.wav",
+    "plank_final_5.wav",
+    "rest_great.wav",
+    "rest_almost.wav",
+    "last_3_reps.wav",
+    "last_1_rep.wav",
+    "session_complete.wav",
+    "pace_down.wav",
+    "coach_pushup_start.wav",
+    "coach_crunch_start.wav",
+    "coach_plank_start.wav",
+    "coach_pushup_done.wav",
+    "coach_crunch_done.wav",
+    "coach_plank_done.wav",
+    "coach_session_end.wav",
+    "coach_camera_ready.wav",
+    "coach_no_person.wav",
+    "coach_pushup_deep.wav",
+    "coach_pushup_deep_more.wav",
+    "coach_pushup_lock.wav",
+    "coach_pushup_sym.wav",
+    "coach_pushup_tempo.wav",
+    "coach_praise_pushup.wav",
+    "coach_situp_arm.wav",
+    "coach_situp_amp.wav",
+    "coach_situp_fast.wav",
+    "coach_praise_situp.wav",
+    "coach_plank_slide.wav",
+    "coach_plank_sway.wav",
+    "coach_plank_steady.wav",
+    "coach_plank_5s.wav",
+    "coach_plank_10s.wav",
+    "coach_plank_15s.wav",
+    "coach_plank_20s.wav",
+    "coach_plank_30s.wav",
+    "coach_plank_45s.wav",
+    "coach_plank_60s.wav",
+    "rep_1.wav",
+    "rep_2.wav",
+    "rep_3.wav",
+    "rep_4.wav",
+    "rep_5.wav",
+    "rep_6.wav",
+    "rep_7.wav",
+    "rep_8.wav",
+    "rep_9.wav",
+    "rep_10.wav",
+    "rep_11.wav",
+    "rep_12.wav",
+    "rep_13.wav",
+    "rep_14.wav",
+    "rep_15.wav",
+    "rep_16.wav",
+    "rep_17.wav",
+    "rep_18.wav",
+    "rep_19.wav",
+    "rep_20.wav",
+    "rep_21.wav",
+    "rep_22.wav",
+    "rep_23.wav",
+    "rep_24.wav",
+    "rep_25.wav"
+  ],
+  "clips": [
+    {
+      "id": "session_intro",
+      "file": "session_intro.wav",
+      "text": "哈喽！居家三件套马上开始啦，手机放垫子旁边就行，完全不用看屏，听我口令！第一项，标准俯卧撑！",
+      "duration": 9.98,
+      "sample_rate": 22050
+    },
+    {
+      "id": "countdown_321_go",
+      "file": "countdown_321_go.wav",
+      "text": "三，二，一，开始！",
+      "duration": 2.12,
+      "sample_rate": 22050
+    },
+    {
+      "id": "pushup_start",
+      "file": "pushup_start.wav",
+      "text": "来，身体像平板一样绷直，手肘向后斜收四十五度，跟着我节奏走！",
+      "duration": 5.78,
+      "sample_rate": 22050
+    },
+    {
+      "id": "pushup_half",
+      "file": "pushup_half.wav",
+      "text": "太稳啦，已经过半！核心继续绷紧，千万别塌腰哦！",
+      "duration": 4.86,
+      "sample_rate": 22050
+    },
+    {
+      "id": "pushup_next_set",
+      "file": "pushup_next_set.wav",
+      "text": "休息好啦！准备下一组俯卧撑，稳住核心，来吧！",
+      "duration": 4.74,
+      "sample_rate": 22050
+    },
+    {
+      "id": "crunch_transition",
+      "file": "crunch_transition.wav",
+      "text": "俯卧撑全部拿下，太帅了！快翻身仰卧躺好，双腿轻靠墙面，马上进入靠墙仰卧摸腿！",
+      "duration": 7.96,
+      "sample_rate": 22050
+    },
+    {
+      "id": "crunch_start",
+      "file": "crunch_start.wav",
+      "text": "下背压实瑜伽垫，千万别拽脖子哦！吐气卷起摸小腿，开始！",
+      "duration": 5.82,
+      "sample_rate": 22050
+    },
+    {
+      "id": "crunch_half",
+      "file": "crunch_half.wav",
+      "text": "对，就是这个感觉！肚子开始酸酸的了吧？已经过半，坚持住！",
+      "duration": 6.0,
+      "sample_rate": 22050
+    },
+    {
+      "id": "crunch_next_set",
+      "file": "crunch_next_set.wav",
+      "text": "准备下一组靠墙摸腿！下背贴紧垫子，吐气发力，走起！",
+      "duration": 5.4,
+      "sample_rate": 22050
+    },
+    {
+      "id": "plank_transition",
+      "file": "plank_transition.wav",
+      "text": "卷腹也全部搞定啦！最后一项压轴，标准平板支撑！翻个身，手肘撑在肩膀正下方，准备冲刺！",
+      "duration": 9.22,
+      "sample_rate": 22050
+    },
+    {
+      "id": "plank_start",
+      "file": "plank_start.wav",
+      "text": "平板开始！沉肩推地，收紧小腹夹紧臀部。完全不用看时间，跟着我深呼吸，我帮你数！",
+      "duration": 8.6,
+      "sample_rate": 22050
+    },
+    {
+      "id": "plank_breath",
+      "file": "plank_breath.wav",
+      "text": "慢慢鼻吸气，轻轻口呼气，别憋气哦，你现在特别稳。",
+      "duration": 4.64,
+      "sample_rate": 22050
+    },
+    {
+      "id": "plank_posture",
+      "file": "plank_posture.wav",
+      "text": "检查一下腰部，收紧肚子夹紧臀部，不要塌腰也不要撅屁股，做得超棒！",
+      "duration": 5.82,
+      "sample_rate": 22050
+    },
+    {
+      "id": "plank_half",
+      "file": "plank_half.wav",
+      "text": "已经撑过一半啦！状态超级稳，核心继续绷紧，你可以的！",
+      "duration": 5.44,
+      "sample_rate": 22050
+    },
+    {
+      "id": "plank_last_15",
+      "file": "plank_last_15.wav",
+      "text": "只剩最后十五秒啦！咬牙顶住，胜利就在眼前！",
+      "duration": 4.38,
+      "sample_rate": 22050
+    },
+    {
+      "id": "plank_last_10",
+      "file": "plank_last_10.wav",
+      "text": "最后十秒！核心锁死，绝不放弃，加油加油！",
+      "duration": 4.48,
+      "sample_rate": 22050
+    },
+    {
+      "id": "plank_final_5",
+      "file": "plank_final_5.wav",
+      "text": "五！四！三！二！一！停！",
+      "duration": 4.98,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rest_great",
+      "file": "rest_great.wav",
+      "text": "呼，这组太棒啦！放下休息喘口气，抖抖手臂放松一下。",
+      "duration": 5.18,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rest_almost",
+      "file": "rest_almost.wav",
+      "text": "休息还剩五秒，慢慢就位准备下一组哦！",
+      "duration": 3.26,
+      "sample_rate": 22050
+    },
+    {
+      "id": "last_3_reps",
+      "file": "last_3_reps.wav",
+      "text": "还剩最后三个！稳住节奏，加油冲！",
+      "duration": 3.42,
+      "sample_rate": 22050
+    },
+    {
+      "id": "last_1_rep",
+      "file": "last_1_rep.wav",
+      "text": "最后一个，标准完成，漂亮！",
+      "duration": 2.52,
+      "sample_rate": 22050
+    },
+    {
+      "id": "session_complete",
+      "file": "session_complete.wav",
+      "text": "哇塞！今晚居家三件套全部通关啦！三项记录我都帮你自动存进日历了，快喝口水拉伸一下，明天见呀！",
+      "duration": 9.48,
+      "sample_rate": 22050
+    },
+    {
+      "id": "pace_down",
+      "file": "pace_down.wav",
+      "text": "慢下",
+      "duration": 0.42,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_pushup_start",
+      "file": "coach_pushup_start.wav",
+      "text": "俯卧撑开始！",
+      "duration": 0.94,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_crunch_start",
+      "file": "coach_crunch_start.wav",
+      "text": "仰卧起坐开始！",
+      "duration": 1.14,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_start",
+      "file": "coach_plank_start.wav",
+      "text": "平板支撑开始，收紧核心！",
+      "duration": 2.32,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_pushup_done",
+      "file": "coach_pushup_done.wav",
+      "text": "俯卧撑完成，干得漂亮！",
+      "duration": 1.9,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_crunch_done",
+      "file": "coach_crunch_done.wav",
+      "text": "仰卧起坐完成，干得漂亮！",
+      "duration": 2.16,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_done",
+      "file": "coach_plank_done.wav",
+      "text": "平板支撑完成，太棒了！",
+      "duration": 2.0,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_session_end",
+      "file": "coach_session_end.wav",
+      "text": "训练结束，干得漂亮！",
+      "duration": 1.78,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_camera_ready",
+      "file": "coach_camera_ready.wav",
+      "text": "摄像头已就绪，开始识别！",
+      "duration": 2.28,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_no_person",
+      "file": "coach_no_person.wav",
+      "text": "没看到你，请调整位置，让全身进入画面",
+      "duration": 3.68,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_pushup_deep",
+      "file": "coach_pushup_deep.wav",
+      "text": "下放不够深，胸口再贴近地面一点",
+      "duration": 3.0,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_pushup_deep_more",
+      "file": "coach_pushup_deep_more.wav",
+      "text": "下放差一点点，再低一点就更标准了",
+      "duration": 3.06,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_pushup_lock",
+      "file": "coach_pushup_lock.wav",
+      "text": "推起时手臂没完全伸直，顶端锁住",
+      "duration": 2.9,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_pushup_sym",
+      "file": "coach_pushup_sym.wav",
+      "text": "两侧肩膀不太平，注意两手均匀发力",
+      "duration": 3.02,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_pushup_tempo",
+      "file": "coach_pushup_tempo.wav",
+      "text": "有点快，慢下慢上，控制节奏",
+      "duration": 2.78,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_praise_pushup",
+      "file": "coach_praise_pushup.wav",
+      "text": "很标准，漂亮！",
+      "duration": 1.36,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_situp_arm",
+      "file": "coach_situp_arm.wav",
+      "text": "手离开头后、靠摆臂借力了，腹部发力卷起来",
+      "duration": 3.92,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_situp_amp",
+      "file": "coach_situp_amp.wav",
+      "text": "起身幅度偏低，再卷高一点，呼气发力",
+      "duration": 3.34,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_situp_fast",
+      "file": "coach_situp_fast.wav",
+      "text": "起得太急，慢一点感受腹肌收缩",
+      "duration": 2.74,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_praise_situp",
+      "file": "coach_praise_situp.wav",
+      "text": "第一个很到位，漂亮！",
+      "duration": 1.76,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_slide",
+      "file": "coach_plank_slide.wav",
+      "text": "身体在慢慢往前滑，收住核心，别往前蹭",
+      "duration": 3.8,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_sway",
+      "file": "coach_plank_sway.wav",
+      "text": "臀部在晃，夹紧臀肌，把身体绷成一条线",
+      "duration": 3.8,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_steady",
+      "file": "coach_plank_steady.wav",
+      "text": "姿势很稳，保持住！",
+      "duration": 1.54,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_5s",
+      "file": "coach_plank_5s.wav",
+      "text": "已经5秒了，稳住，呼吸别憋着！",
+      "duration": 2.82,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_10s",
+      "file": "coach_plank_10s.wav",
+      "text": "10秒达成，太棒了！再坚持一下！",
+      "duration": 3.26,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_15s",
+      "file": "coach_plank_15s.wav",
+      "text": "15秒了，核心真稳，继续保持！",
+      "duration": 3.0,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_20s",
+      "file": "coach_plank_20s.wav",
+      "text": "20秒了，非常棒，坚持住！",
+      "duration": 2.46,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_30s",
+      "file": "coach_plank_30s.wav",
+      "text": "30秒了，非常棒，坚持住！",
+      "duration": 2.46,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_45s",
+      "file": "coach_plank_45s.wav",
+      "text": "45秒了，非常棒，坚持住！",
+      "duration": 2.5,
+      "sample_rate": 22050
+    },
+    {
+      "id": "coach_plank_60s",
+      "file": "coach_plank_60s.wav",
+      "text": "60秒了，非常棒，坚持住！",
+      "duration": 2.48,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_1",
+      "file": "rep_1.wav",
+      "text": "一！",
+      "duration": 0.24,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_2",
+      "file": "rep_2.wav",
+      "text": "二！",
+      "duration": 0.24,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_3",
+      "file": "rep_3.wav",
+      "text": "三！",
+      "duration": 0.22,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_4",
+      "file": "rep_4.wav",
+      "text": "四！",
+      "duration": 0.16,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_5",
+      "file": "rep_5.wav",
+      "text": "五！",
+      "duration": 0.26,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_6",
+      "file": "rep_6.wav",
+      "text": "六！",
+      "duration": 0.22,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_7",
+      "file": "rep_7.wav",
+      "text": "七！",
+      "duration": 0.3,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_8",
+      "file": "rep_8.wav",
+      "text": "八！",
+      "duration": 0.24,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_9",
+      "file": "rep_9.wav",
+      "text": "九！",
+      "duration": 0.24,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_10",
+      "file": "rep_10.wav",
+      "text": "十！",
+      "duration": 0.3,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_11",
+      "file": "rep_11.wav",
+      "text": "十一！",
+      "duration": 0.44,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_12",
+      "file": "rep_12.wav",
+      "text": "十二！",
+      "duration": 0.44,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_13",
+      "file": "rep_13.wav",
+      "text": "十三！",
+      "duration": 0.46,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_14",
+      "file": "rep_14.wav",
+      "text": "十四！",
+      "duration": 0.44,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_15",
+      "file": "rep_15.wav",
+      "text": "十五！",
+      "duration": 0.46,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_16",
+      "file": "rep_16.wav",
+      "text": "十六！",
+      "duration": 0.42,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_17",
+      "file": "rep_17.wav",
+      "text": "十七！",
+      "duration": 0.5,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_18",
+      "file": "rep_18.wav",
+      "text": "十八！",
+      "duration": 0.46,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_19",
+      "file": "rep_19.wav",
+      "text": "十九！",
+      "duration": 0.46,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_20",
+      "file": "rep_20.wav",
+      "text": "二十！",
+      "duration": 0.48,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_21",
+      "file": "rep_21.wav",
+      "text": "二十一！",
+      "duration": 0.58,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_22",
+      "file": "rep_22.wav",
+      "text": "二十二！",
+      "duration": 0.54,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_23",
+      "file": "rep_23.wav",
+      "text": "二十三！",
+      "duration": 0.58,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_24",
+      "file": "rep_24.wav",
+      "text": "二十四！",
+      "duration": 0.56,
+      "sample_rate": 22050
+    },
+    {
+      "id": "rep_25",
+      "file": "rep_25.wav",
+      "text": "二十五！",
+      "duration": 0.58,
+      "sample_rate": 22050
+    }
+  ]
+}

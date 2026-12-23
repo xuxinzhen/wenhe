@@ -99,12 +99,12 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /\/voices\/.*\.(?:mp3|json)$/i,
+              urlPattern: /\/voices\/.*\.(?:mp3|wav|json)$/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'wenhe-voice-packs-cache',
                 expiration: {
-                  maxEntries: 120,
+                  maxEntries: 200,
                   maxAgeSeconds: 60 * 60 * 24 * 180,
                 },
                 cacheableResponse: {

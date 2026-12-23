@@ -3,6 +3,7 @@ import {
   DEFAULT_VOICE_PACK_ID,
   VOICE_SCRIPT_MAP,
   type VoiceCueId,
+  type VoicePackMeta,
 } from '../data/voicePacks';
 import { audioCoach } from './audioCoach';
 import {
@@ -64,9 +65,22 @@ class VoicePackPlayerEngine {
     return this.currentCueId !== null;
   }
 
-  /** Resolves a clip URL for the active pack (with graceful fallback to built-in female pack) */
+  private packUrl(pack: VoicePackMeta | undefined, cueId: VoiceCueId): string | null {
+    if (!pack?.baseUrl) return null;
+    const ext = pack.ext ?? 'mp3';
+    return `${pack.baseUrl}/${cueId}.${ext}?v=3`;
+  }
+
+  /** The built-in pack that ships every cue (including coach_* live-coach lines). */
+  private fullPack(): VoicePackMeta | undefined {
+    return BUILTIN_VOICE_PACKS.find((p) => p.source === 'builtin' && p.full && p.baseUrl);
+  }
+
+  /** Resolves a clip URL for the active pack (with graceful fallback to built-in packs) */
   private resolveClipUrl(packId: string, cueId: VoiceCueId): string | null {
     if (packId === 'system-tts') return null;
+    const isCoachCue = cueId.startsWith('coach_');
+    const fullPack = this.fullPack();
 
     // 1. Check custom pack in IndexedDB
     const custom = this.customPacksById.get(packId);
@@ -81,29 +95,31 @@ class VoicePackPlayerEngine {
         }
         return url;
       }
-      // If custom pack didn't record this specific clip, fall back cleanly to built-in female pack
+      // Coach lines are not part of the legacy 48-clip custom packs -> full built-in pack
+      if (isCoachCue && fullPack) {
+        return this.packUrl(fullPack, cueId);
+      }
+      // If custom pack didn't record this specific clip, fall back cleanly to default pack
       const defaultBuiltin = BUILTIN_VOICE_PACKS.find(
         (p) => p.id === DEFAULT_VOICE_PACK_ID
       );
-      if (defaultBuiltin?.baseUrl) {
-        return `${defaultBuiltin.baseUrl}/${cueId}.mp3?v=2`;
-      }
-      return null;
+      return this.packUrl(defaultBuiltin, cueId);
     }
 
     // 2. Check built-in packs
     const builtin = BUILTIN_VOICE_PACKS.find((p) => p.id === packId);
     if (builtin?.baseUrl) {
-      return `${builtin.baseUrl}/${cueId}.mp3?v=2`;
+      if (isCoachCue && !builtin.full && fullPack) {
+        return this.packUrl(fullPack, cueId);
+      }
+      return this.packUrl(builtin, cueId);
     }
 
     // 3. Fallback to default built-in pack
     const fallbackBuiltin = BUILTIN_VOICE_PACKS.find(
       (p) => p.id === DEFAULT_VOICE_PACK_ID
     );
-    return fallbackBuiltin?.baseUrl
-      ? `${fallbackBuiltin.baseUrl}/${cueId}.mp3?v=2`
-      : null;
+    return this.packUrl(fallbackBuiltin, cueId);
   }
 
   public stop(): void {

@@ -13,6 +13,7 @@ import {
 import {
   ALL_VOICE_SCRIPTS,
   BUILTIN_VOICE_PACKS,
+  COACH_PREVIEW_CUES,
   DEFAULT_VOICE_PACK_ID,
   SAMPLE_PREVIEW_CUES,
   VOICE_SCRIPT_MAP,
@@ -364,6 +365,38 @@ export function VoicePackSheet({
                     );
                   })}
                 </div>
+
+                {/* Live video-coach preview clips (always resolve to the full pack) */}
+                <div className="pt-0.5 space-y-1.5">
+                  <p className="text-[11px] text-[#7C8797]">
+                    视频陪练实时提示试听（纠姿 / 打气 / 里程碑）
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {COACH_PREVIEW_CUES.map((sample) => {
+                      const isPlayingThis =
+                        speakingCue === sample.id && previewPackId === pack.id;
+                      return (
+                        <button
+                          key={sample.id}
+                          type="button"
+                          onClick={() => handlePlayPreview(pack.id, sample.id)}
+                          className={`min-h-[32px] px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 border transition-colors ${
+                            isPlayingThis
+                              ? 'bg-[#C8F53B]/20 border-[#C8F53B] text-[#C8F53B]'
+                              : 'bg-white/[0.03] border-white/8 text-[#AEB9C6] hover:bg-white/[0.07]'
+                          }`}
+                        >
+                          {isPlayingThis ? (
+                            <Square className="w-2.5 h-2.5 fill-current shrink-0" />
+                          ) : (
+                            <Play className="w-2.5 h-2.5 fill-current shrink-0" />
+                          )}
+                          <span className="truncate">{sample.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             );
           })}
@@ -376,7 +409,7 @@ export function VoicePackSheet({
               未来扩展其他声音（标准语音包接口）
             </h4>
             <p className="text-[11px] text-[#8E98A8] mt-1 leading-relaxed">
-              所有语音已做成 {ALL_VOICE_SCRIPTS.length} 条标准化音频资源（开场、报数 1-25、过半打气、转场、平板倒数等）。日后你用任何工具生成「男声教练」「温柔御姐」「方言陪练」后，直接多选音频文件导入即可切换。
+              所有语音已做成 {ALL_VOICE_SCRIPTS.length} 条标准化音频资源（开场、报数 1-25、过半打气、转场、平板倒数，以及视频陪练的 29 条纠姿/打气/里程碑固定提示）。日后你用任何工具（如显卡跑 CosyVoice / GPT-SoVITS / IndexTTS）生成「男声教练」「温柔御姐」「方言陪练」后，按同名文件多选导入即可切换；缺失条目自动用内置语音补齐。
             </p>
           </div>
 
@@ -396,7 +429,7 @@ export function VoicePackSheet({
                 className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-[#D3DCE6] flex items-center justify-center gap-1.5"
               >
                 <Download className="w-4 h-4 shrink-0" />
-                <span>下载 48 条台词模板 (.json)</span>
+                <span>下载 {ALL_VOICE_SCRIPTS.length} 条台词模板 (.json)</span>
               </button>
 
               <button

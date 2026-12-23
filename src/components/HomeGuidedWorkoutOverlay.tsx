@@ -218,12 +218,20 @@ export function HomeGuidedWorkoutOverlay({
   const stepFinishRef = useRef(false);
   const manualOffsetRef = useRef(0);
   const coachAudioRef = useRef<HTMLAudioElement | null>(null);
+  const cameraReadyAnnouncedRef = useRef(false);
+  const noPersonSinceRef = useRef(0);
+  const lastNoPersonCueRef = useRef(0);
+  const plankCompanionRef = useRef<{ breath?: boolean; posture?: boolean; breath2?: boolean }>({});
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
 
   useEffect(() => {
     stepFinishRef.current = false;
     manualOffsetRef.current = 0;
+    cameraReadyAnnouncedRef.current = false;
+    noPersonSinceRef.current = 0;
+    lastNoPersonCueRef.current = 0;
+    plankCompanionRef.current = {};
     if (coachAudioRef.current) {
       coachAudioRef.current.pause();
       coachAudioRef.current = null;
@@ -241,7 +249,9 @@ export function HomeGuidedWorkoutOverlay({
   const isInhale = breathCycleSec < 4;
   const breathBeatIndex = breathCycleSec % 4;
 
-  // ---- 视频陪练：TTS 播报（服务端合成，手机只负责播放）--------------------
+  // ---- 视频陪练：语音播报 ------------------------------------------------
+  // 1) 固定提示（coach_*）走语音包（local-sapi 本地合成，后续可整包替换为真人语音）
+  // 2) 未覆盖的语句回退服务端 /api/tts 动态合成
   const playCoachLine = (text: string) => {
     if (!text || mutedRef.current) return;
     const delay = voicePackPlayer.isCurrentlySpeaking() ? 950 : 0;
@@ -257,6 +267,32 @@ export function HomeGuidedWorkoutOverlay({
         // ignore playback errors
       }
     }, delay);
+  };
+
+  const playCoachCue = (cueId: VoiceCueId, interrupt = true) => {
+    if (!voiceOn) return;
+    const start = () => {
+      if (mutedRef.current || stepFinishRef.current) return;
+      void voicePackPlayer.playCue(cueId, {
+        enabled: true,
+        packId: activeVoicePackId,
+        interrupt,
+      });
+    };
+    // 让正在播的报数先说完（约 0.3–0.6s），避免纠姿提示把数字截断
+    const delay = interrupt && voicePackPlayer.isCurrentlySpeaking() ? 650 : 0;
+    if (delay > 0) window.setTimeout(start, delay);
+    else start();
+  };
+
+  const playCoachVoice = (ev: CoachEvent) => {
+    if (stepFinishRef.current) return;
+    const vk = ev.voice_key;
+    if (vk && vk.startsWith('coach_')) {
+      playCoachCue(vk as VoiceCueId, true);
+      return;
+    }
+    playCoachLine(ev.speak || ev.text);
   };
 
   const maybeFinishReps = (count: number) => {
@@ -280,6 +316,23 @@ export function HomeGuidedWorkoutOverlay({
   };
 
   const handleCoachState = (st: CoachState) => {
+    // 未检测到人：持续 4 秒且距上次提醒 12 秒以上，语音提示调整位置
+    if (videoMode) {
+      const now = performance.now();
+      if (st.ok) {
+        noPersonSinceRef.current = 0;
+      } else {
+        if (!noPersonSinceRef.current) noPersonSinceRef.current = now;
+        if (
+          now - noPersonSinceRef.current > 4000 &&
+          now - lastNoPersonCueRef.current > 12000
+        ) {
+          lastNoPersonCueRef.current = now;
+          playCoachCue('coach_no_person', true);
+        }
+      }
+    }
+
     if (currentStep.kind === 'reps') {
       const shown = Math.min(
         currentStep.targetCount,
@@ -289,8 +342,24 @@ export function HomeGuidedWorkoutOverlay({
       setRepHalfPhase(st.phase === 'down' ? 'down' : 'up');
       maybeFinishReps(shown);
     } else if (currentStep.kind === 'plank') {
-      setPlankElapsed(st.hold || 0);
-      maybeFinishPlank(st.hold || 0);
+      const hold = st.hold || 0;
+      setPlankElapsed(hold);
+      // 视频模式的平板陪伴语音：呼吸引导 + 体态巡检（错开 5/10/15/20s 里程碑）
+      const target = currentStep.targetCount;
+      const fired = plankCompanionRef.current;
+      if (target >= 20 && hold >= 7 && !fired.breath) {
+        fired.breath = true;
+        playCoachCue('plank_breath', true);
+      }
+      if (target >= 30 && hold >= 17 && !fired.posture) {
+        fired.posture = true;
+        playCoachCue('plank_posture', true);
+      }
+      if (target >= 45 && hold >= 27 && !fired.breath2) {
+        fired.breath2 = true;
+        playCoachCue('plank_breath', true);
+      }
+      maybeFinishPlank(hold);
     }
   };
 
@@ -332,10 +401,13 @@ export function HomeGuidedWorkoutOverlay({
       }
       return;
     }
-    if (ev.kind === 'form' || ev.kind === 'praise' || ev.kind === 'milestone') {
-      playCoachLine(ev.speak || ev.text);
-    } else if (ev.kind === 'segment_start') {
-      playCoachLine(ev.speak || ev.text);
+    if (
+      ev.kind === 'form' ||
+      ev.kind === 'praise' ||
+      ev.kind === 'milestone' ||
+      ev.kind === 'segment_start'
+    ) {
+      playCoachVoice(ev);
     }
   };
 
@@ -357,6 +429,20 @@ export function HomeGuidedWorkoutOverlay({
     onState: handleCoachState,
     onEvent: handleCoachEvent,
   });
+
+  // 视频流就绪提示（每个动作步骤一次）
+  useEffect(() => {
+    if (
+      videoMode &&
+      phase === 'active' &&
+      videoCoach.status === 'live' &&
+      !cameraReadyAnnouncedRef.current
+    ) {
+      cameraReadyAnnouncedRef.current = true;
+      playCoachCue('coach_camera_ready', false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoCoach.status, phase, videoMode]);
 
   const clearPendingFinishTimer = () => {
     if (finishDelayTimerRef.current !== null) {

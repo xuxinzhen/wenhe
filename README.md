@@ -6,7 +6,7 @@
 - 🌐 **跨网络访问（Tailscale）**：电脑在校园网 / 家里宽带后面，手机用蜂窝网络也能连——手机和电脑都装 Tailscale 并登录同一账号，通过 `100.x.y.z:8787`（或 MagicDNS 域名）直连，**不需要在同一局域网**
 - 🧩 **APK 只是套壳**：Capacitor WebView 直接加载上面的地址，不含业务逻辑，服务端升级后 App 不用重新发版
 - 👤 **手机号登录**：输入手机号即可进入，无需验证码/密码，手机号只作为唯一 ID 区分用户，数据按用户存本机 SQLite
-- 🎥 **视频陪练进三件套**：居家三件套（俯卧撑 / 靠墙仰卧摸腿 / 平板支撑）支持摄像头实时识别——**自动计数、姿势纠正、打气鼓励、里程碑报时**，语音播报由服务端 TTS 合成后回到手机播放
+- 🎥 **视频陪练进三件套**：居家三件套（俯卧撑 / 靠墙仰卧摸腿 / 平板支撑）支持摄像头实时识别——**自动计数、姿势纠正、打气鼓励、里程碑报时**；所有提示音都来自统一语音包（默认 `local-sapi` 本地合成，77 条固定台词，后续可整包替换为显卡生成的真人语音）
 
 > 详细设计、原项目分析与实测数据见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)；APK 打包见 [`ANDROID_BUILD_GUIDE.md`](ANDROID_BUILD_GUIDE.md)。
 
@@ -63,6 +63,24 @@ python -m server
 - 点 **「免看屏语音跟练（不用摄像头）」**：保留原来的纯语音节奏模式
 - 没有摄像头 / 想演示：视频陪练页里切到 **「视频文件模拟」**，选一段本地视频并设置起始秒，即可走同一套识别链路
 
+### 4. 语音体系（先体验本地合成 → 再换真人语音）
+
+- **统一台词清单**：[`docs/VOICE_SCRIPT.md`](docs/VOICE_SCRIPT.md)（可读版）/ `src/data/voice_scripts.json`（唯一事实来源，共 **77 条**）：
+  - 核心流程 23 条（开场、倒数、转场、过半、平板倒数、休息、通关等，语音跟练模式用）
+  - 视频陪练固定提示 29 条（开始、纠姿、表扬、平板 5/10/15/20/30/45/60 秒里程碑、完成、摄像头就绪、未检测到人）——原带「第 N 个」的语句已拆成固定短句 + 报数 `rep_N`，方便真人一次性录完
+  - 报数 1–25 共 25 条
+- **默认语音包 `local-sapi`（体验版）**：已用 Windows 本地 SAPI 合成好全部 77 条 wav，位于 `public/voices/local-sapi/`（约 9 MB，22050Hz 单声道）。登录后直接进「视频陪练」即可体验整套语音；在「语音资源包」里可逐条试听视频陪练提示、或切回原来的知夏 / 小核语音包（它们缺的 `coach_*` 提示会自动用 `local-sapi` 补齐）。
+- **重新生成 / 调整语速**：
+  ```bash
+  python scripts/build_voice_pack.py              # 只补缺失条目
+  python scripts/build_voice_pack.py --force      # 全部重合成（约 12 秒）
+  python scripts/build_voice_pack.py --only coach_plank_10s,coach_plank_15s --force
+  python scripts/build_voice_pack.py --rate 190   # 更慢更稳
+  ```
+- **之后换显卡真人语音**：按 `docs/VOICE_SCRIPT.md` 的 `id` 批量生成 `<id>.wav`（或 `.mp3`），二选一：
+  1. 覆盖 `public/voices/local-sapi/` 同名文件后 `npm run build`（若用 mp3，把 `src/data/voicePacks.ts` 中 `local-sapi` 的 `ext` 改为 `'mp3'`）；
+  2. 在 App「语音资源包 → 导入自定义语音包」多选导入，按文件名自动匹配 77 条并即时切换，缺失条目自动用内置语音补齐。
+
 ---
 
 ## 目录结构
@@ -94,6 +112,9 @@ wenhe/
 │  └─ …（其余原有训练、日历、姿势模块保持不变）
 ├─ android/                   # Capacitor 安卓套壳工程
 ├─ scripts/e2e_web.py         # Playwright 端到端测试（登录 → 视频陪练 → 同步）
+├─ scripts/build_voice_pack.py # 本地 SAPI 合成完整语音包（读取 voice_scripts.json）
+├─ src/data/voice_scripts.json # 统一语音台词清单（77 条，唯一事实来源）
+├─ docs/VOICE_SCRIPT.md       # 台词清单可读版（给显卡生成真人语音用）
 ├─ docs/ARCHITECTURE.md       # 架构与设计说明
 ├─ capacitor.config.ts        # 套壳指向本机服务地址（WENHE_SERVER_URL）
 ├─ start-wenhe.bat            # Windows 一键启动服务

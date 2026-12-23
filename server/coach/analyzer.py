@@ -311,7 +311,7 @@ class Analyzer:
         if fam == "pushup":
             ev.append(Event(t, "segment_start", fam,
                             "俯卧撑开始！下放时胸口贴地，手臂打开成 W 字，再推起来。",
-                            speak="俯卧撑开始！"))
+                            speak="俯卧撑开始！", voice_key="coach_pushup_start"))
         elif fam == "prone_wy":
             ev.append(Event(t, "segment_start", fam,
                             "俯卧 W 到 Y 字伸展，收紧背部，手臂贴耳向前伸。",
@@ -319,11 +319,11 @@ class Analyzer:
         elif fam == "situp":
             ev.append(Event(t, "segment_start", fam,
                             "仰卧起坐开始！用腹部发力起身，下落慢慢控制住。",
-                            speak="仰卧起坐开始！"))
+                            speak="仰卧起坐开始！", voice_key="coach_crunch_start"))
         elif fam == "plank":
             ev.append(Event(t, "segment_start", fam,
                             "平板支撑开始！大臂垂直地面，收紧核心，坚持住。",
-                            speak="平板支撑开始，收紧核心！"))
+                            speak="平板支撑开始，收紧核心！", voice_key="coach_plank_start"))
             s.update(hold_t0=t, next_milestone=0, check_done=False, sh_hist=[],
                      last_tip=-10.0, drift=0.0, sway=0.0)
         return ev
@@ -429,22 +429,28 @@ class Analyzer:
         tips = []
         c = self.cfg
         if depth < c["PUSH_FULL_DEPTH"] - 0.06:
-            tips.append((f"第{n}个下放不够深，胸口再贴近地面一点", "depth", f"第{n}个下放不够，再低一点"))
+            tips.append((f"第{n}个下放不够深，胸口再贴近地面一点", "depth",
+                         "下放不够深，胸口再贴近地面一点", "coach_pushup_deep"))
         elif depth < c["PUSH_FULL_DEPTH"]:
-            tips.append((f"第{n}个下放差一点点，再低一点就更标准了", "depth", f"第{n}个再低一点点"))
+            tips.append((f"第{n}个下放差一点点，再低一点就更标准了", "depth",
+                         "下放差一点点，再低一点就更标准了", "coach_pushup_deep_more"))
         if lock_elb < c["PUSH_LOCK_ELB"] - 10:
-            tips.append((f"第{n}个推起时手臂没完全伸直，顶端锁住", "lock", f"第{n}个推直手臂，顶端锁住"))
+            tips.append((f"第{n}个推起时手臂没完全伸直，顶端锁住", "lock",
+                         "推起时手臂没完全伸直，顶端锁住", "coach_pushup_lock"))
         if sym > c["PUSH_SYM"]:
-            tips.append((f"第{n}个两侧肩膀不太平，注意两手均匀发力", "sym", f"第{n}个两侧发力不均"))
+            tips.append((f"第{n}个两侧肩膀不太平，注意两手均匀发力", "sym",
+                         "两侧肩膀不太平，注意两手均匀发力", "coach_pushup_sym"))
         if tempo < c["PUSH_FAST_REP"]:
-            tips.append((f"第{n}个有点快，慢下慢上，控制节奏", "tempo", f"第{n}个慢一点，控制节奏"))
+            tips.append((f"第{n}个有点快，慢下慢上，控制节奏", "tempo",
+                         "有点快，慢下慢上，控制节奏", "coach_pushup_tempo"))
         if tips:
-            text, key, spk = tips[0]
-            ev.append(Event(t, "form", "pushup", text, rep=n, level="tip", speak=spk, data=dict(rule=key)))
+            text, rule, spk, vkey = tips[0]
+            ev.append(Event(t, "form", "pushup", text, rep=n, level="tip", speak=spk,
+                            voice_key=vkey, data=dict(rule=rule)))
         elif n == 1:
             ev.append(Event(t, "praise", "pushup",
                             "第一个很标准，胸口贴地、手臂完全推直，漂亮！", rep=n, level="praise",
-                            speak="很标准，漂亮！"))
+                            speak="很标准，漂亮！", voice_key="coach_praise_pushup"))
         seg.rep_log.append(dict(rep=n, t=round(t, 2), depth=round(depth, 3), lock_elb=round(lock_elb, 1),
                                 sym=round(sym, 3), tempo=round(tempo, 2), tips=[x[1] for x in tips]))
         s["prev_up_t0"] = t
@@ -462,20 +468,21 @@ class Analyzer:
         tips = []
         if vwr_min < c["SITUP_ARM_BORROW"]:
             tips.append((f"第{n}个手离开头后、靠摆臂借力了，腹部发力卷起来", "arm_swing",
-                         f"第{n}个借力了，用腹部发力"))
+                         "手离开头后、靠摆臂借力了，腹部发力卷起来", "coach_situp_arm"))
         elif amp < c["SITUP_FULL_AMP"]:
             tips.append((f"第{n}个起身幅度偏低，再卷高一点，呼气发力", "amplitude",
-                         f"第{n}个起身再高一点"))
+                         "起身幅度偏低，再卷高一点，呼气发力", "coach_situp_amp"))
         if up_dur < 0.45:
             tips.append((f"第{n}个起得太急，慢一点感受腹肌收缩", "fast_up",
-                         f"第{n}个慢一点，感受腹肌"))
+                         "起得太急，慢一点感受腹肌收缩", "coach_situp_fast"))
         ev = []
         if tips:
-            text, key, spk = tips[0]
-            ev.append(Event(t, "form", "situp", text, rep=n, level="tip", speak=spk, data=dict(rule=key)))
+            text, rule, spk, vkey = tips[0]
+            ev.append(Event(t, "form", "situp", text, rep=n, level="tip", speak=spk,
+                            voice_key=vkey, data=dict(rule=rule)))
         elif n == 1:
             ev.append(Event(t, "praise", "situp", "第一个很到位，起身幅度够，下落也稳，漂亮！", rep=n,
-                            level="praise", speak="第一个很到位，漂亮！"))
+                            level="praise", speak="第一个很到位，漂亮！", voice_key="coach_praise_situp"))
         seg.rep_log.append(dict(rep=n, t=round(t, 2), amp=round(amp, 3), up_dur=round(up_dur, 2),
                                 wrist_vis_min=round(vwr_min, 2), tips=[x[1] for x in tips]))
         return ev
@@ -530,29 +537,34 @@ class Analyzer:
             s["sway_check"] = s.get("sway", 0.0)
             if s.get("drift", 0.0) > self.cfg["PLANK_SLIDE_RATE"]:
                 ev.append(Event(t, "form", "plank", "身体在慢慢往前滑，收住核心，别往前蹭", level="tip",
-                                speak="身体往前滑了，收住核心", data=dict(rule="slide", drift=round(s.get("drift", 0.0), 4))))
+                                speak="身体在慢慢往前滑，收住核心，别往前蹭", voice_key="coach_plank_slide",
+                                data=dict(rule="slide", drift=round(s.get("drift", 0.0), 4))))
                 s["last_tip"] = t
             elif s.get("sway", 0.0) > self.cfg["PLANK_SWAY"]:
                 ev.append(Event(t, "form", "plank", "臀部在晃，夹紧臀肌，把身体绷成一条线", level="tip",
-                                speak="臀部在晃，夹紧臀肌", data=dict(rule="sway", sway=round(s.get("sway", 0.0), 4))))
+                                speak="臀部在晃，夹紧臀肌，把身体绷成一条线", voice_key="coach_plank_sway",
+                                data=dict(rule="sway", sway=round(s.get("sway", 0.0), 4))))
                 s["last_tip"] = t
             else:
-                ev.append(Event(t, "praise", "plank", "姿势很稳，保持住！", level="praise", speak="姿势很稳，保持住！"))
+                ev.append(Event(t, "praise", "plank", "姿势很稳，保持住！", level="praise",
+                                speak="姿势很稳，保持住！", voice_key="coach_plank_steady"))
                 s["last_tip"] = t
 
         ms = self.cfg["PLANK_MILESTONES"]
         while s["next_milestone"] < len(ms) and hold >= ms[s["next_milestone"]]:
             m = ms[s["next_milestone"]]
             s["next_milestone"] += 1
+            sec = int(m)
             if m == 5.0:
-                text, spk = "已经 5 秒了，稳住，呼吸别憋着！", "5秒了，稳住！"
+                text, spk = "已经 5 秒了，稳住，呼吸别憋着！", "已经5秒了，稳住，呼吸别憋着！"
             elif m == 10.0:
-                text, spk = "10 秒达成，太棒了！再坚持一下！", "10秒达成，太棒了！"
+                text, spk = "10 秒达成，太棒了！再坚持一下！", "10秒达成，太棒了！再坚持一下！"
             elif m == 15.0:
-                text, spk = "15 秒了，核心真稳，继续保持！", "15秒了，继续保持！"
+                text, spk = "15 秒了，核心真稳，继续保持！", "15秒了，核心真稳，继续保持！"
             else:
-                text, spk = f"{int(m)} 秒了，非常棒，坚持住！", f"{int(m)}秒了，坚持住！"
-            ev.append(Event(t, "milestone", "plank", text, level="praise", speak=spk, data=dict(hold=m)))
+                text, spk = f"{sec} 秒了，非常棒，坚持住！", f"{sec}秒了，非常棒，坚持住！"
+            ev.append(Event(t, "milestone", "plank", text, level="praise", speak=spk,
+                            voice_key=f"coach_plank_{sec}s", data=dict(hold=m)))
         return ev
 
     # ---- helpers --------------------------------------------------------------
@@ -568,7 +580,8 @@ class Analyzer:
             seg.metrics.update(hold=round(hold, 2), drift=round(s.get("drift_check", 0.0), 4),
                                sway=round(s.get("sway_check", 0.0), 4))
             ev.append(Event(t, "segment_end", fam, f"平板支撑保持 {hold:.1f} 秒，太棒了！", level="praise",
-                            speak="平板支撑完成，太棒了！", data=dict(hold=round(hold, 2))))
+                            speak="平板支撑完成，太棒了！", voice_key="coach_plank_done",
+                            data=dict(hold=round(hold, 2))))
         elif fam == "prone_wy":
             if s.get("rep_active") and seg.phase == "y":
                 y_dur = t - s["y_t0"]
@@ -585,8 +598,13 @@ class Analyzer:
         elif fam == "pushup" and seg.rep_log:
             seg.metrics.update(avg_tempo=round(sum(r["tempo"] for r in seg.rep_log) / len(seg.rep_log), 2))
         if fam in ("pushup", "situp", "prone_wy") and seg.reps > 0:
+            done_map = {
+                "pushup": ("俯卧撑完成，干得漂亮！", "coach_pushup_done"),
+                "situp": ("仰卧起坐完成，干得漂亮！", "coach_crunch_done"),
+            }
+            spk, vkey = done_map.get(fam, (f"{EX_SPEAK[fam]}完成，{seg.reps}个！", None))
             ev.append(Event(t, "segment_end", fam, f"{EX_NAMES[fam]}完成，共 {seg.reps} 个！", level="praise",
-                            speak=f"{EX_SPEAK[fam]}完成，{seg.reps}个！", data=dict(reps=seg.reps)))
+                            speak=spk, voice_key=vkey, data=dict(reps=seg.reps)))
         return ev
 
     def _session_end_event(self, t_end):
@@ -600,7 +618,8 @@ class Analyzer:
             txt = "训练结束！本次完成：" + "，".join(parts) + "。干得漂亮，记得拉伸放松！"
         else:
             txt = "训练结束！"
-        return Event(t_end, "session_end", None, txt, speak="训练结束，干得漂亮！", data=dict(summary=self.summary()))
+        return Event(t_end, "session_end", None, txt, speak="训练结束，干得漂亮！",
+                     voice_key="coach_session_end", data=dict(summary=self.summary()))
 
     def summary(self):
         out = []

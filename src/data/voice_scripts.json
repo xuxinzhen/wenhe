@@ -1,0 +1,622 @@
+{
+  "schemaVersion": "1.1",
+  "note": "稳核统一语音台词清单（单一事实来源）。前端 src/data/voicePacks.ts 与本地合成脚本 scripts/build_voice_pack.py 都读取本文件。后续用显卡生成真人语音时，按每条记录的 id 命名音频（<id>.wav 或 <id>.mp3）并保持 text 与 emotion 语义即可直接替换/导入。",
+  "clips": [
+    {
+      "id": "session_intro",
+      "filename": "session_intro.mp3",
+      "group": "core",
+      "scene": "开场打气",
+      "emotion": "元气热情、亲切自然",
+      "text": "哈喽！居家三件套马上开始啦，手机放垫子旁边就行，完全不用看屏，听我口令！第一项，标准俯卧撑！"
+    },
+    {
+      "id": "countdown_321_go",
+      "filename": "countdown_321_go.mp3",
+      "group": "core",
+      "scene": "3-2-1 倒数起跑",
+      "emotion": "干脆有力、带节奏感",
+      "text": "三，二，一，开始！"
+    },
+    {
+      "id": "pushup_start",
+      "filename": "pushup_start.mp3",
+      "group": "core",
+      "scene": "俯卧撑动作引导",
+      "emotion": "清晰明快、专业鼓励",
+      "text": "来，身体像平板一样绷直，手肘向后斜收四十五度，跟着我节奏走！"
+    },
+    {
+      "id": "pushup_half",
+      "filename": "pushup_half.mp3",
+      "group": "core",
+      "scene": "俯卧撑过半打气",
+      "emotion": "热情鼓舞、带笑意",
+      "text": "太稳啦，已经过半！核心继续绷紧，千万别塌腰哦！"
+    },
+    {
+      "id": "pushup_next_set",
+      "filename": "pushup_next_set.mp3",
+      "group": "core",
+      "scene": "俯卧撑下一组开始",
+      "emotion": "元气提神",
+      "text": "休息好啦！准备下一组俯卧撑，稳住核心，来吧！"
+    },
+    {
+      "id": "crunch_transition",
+      "filename": "crunch_transition.mp3",
+      "group": "core",
+      "scene": "转场至靠墙仰卧摸腿",
+      "emotion": "开心夸赞、自然转场",
+      "text": "俯卧撑全部拿下，太帅了！快翻身仰卧躺好，双腿轻靠墙面，马上进入靠墙仰卧摸腿！"
+    },
+    {
+      "id": "crunch_start",
+      "filename": "crunch_start.mp3",
+      "group": "core",
+      "scene": "靠墙摸腿动作引导",
+      "emotion": "细心叮嘱、清晰有力",
+      "text": "下背压实瑜伽垫，千万别拽脖子哦！吐气卷起摸小腿，开始！"
+    },
+    {
+      "id": "crunch_half",
+      "filename": "crunch_half.mp3",
+      "group": "core",
+      "scene": "靠墙摸腿过半互动",
+      "emotion": "活泼共情、加油打气",
+      "text": "对，就是这个感觉！肚子开始酸酸的了吧？已经过半，坚持住！"
+    },
+    {
+      "id": "crunch_next_set",
+      "filename": "crunch_next_set.mp3",
+      "group": "core",
+      "scene": "靠墙摸腿下一组开始",
+      "emotion": "明快提振",
+      "text": "准备下一组靠墙摸腿！下背贴紧垫子，吐气发力，走起！"
+    },
+    {
+      "id": "plank_transition",
+      "filename": "plank_transition.mp3",
+      "group": "core",
+      "scene": "压轴转场至平板支撑",
+      "emotion": "高能燃情、仪式感",
+      "text": "卷腹也全部搞定啦！最后一项压轴，标准平板支撑！翻个身，手肘撑在肩膀正下方，准备冲刺！"
+    },
+    {
+      "id": "plank_start",
+      "filename": "plank_start.mp3",
+      "group": "core",
+      "scene": "平板支撑开始",
+      "emotion": "沉稳安心、可靠陪伴",
+      "text": "平板开始！沉肩推地，收紧小腹夹紧臀部。完全不用看时间，跟着我深呼吸，我帮你数！"
+    },
+    {
+      "id": "plank_breath",
+      "filename": "plank_breath.mp3",
+      "group": "core",
+      "scene": "平板呼吸引导",
+      "emotion": "温柔舒缓、平稳减压",
+      "text": "慢慢鼻吸气，轻轻口呼气，别憋气哦，你现在特别稳。"
+    },
+    {
+      "id": "plank_posture",
+      "filename": "plank_posture.mp3",
+      "group": "core",
+      "scene": "平板体态巡检",
+      "emotion": "细心关照、温暖肯定",
+      "text": "检查一下腰部，收紧肚子夹紧臀部，不要塌腰也不要撅屁股，做得超棒！"
+    },
+    {
+      "id": "plank_half",
+      "filename": "plank_half.mp3",
+      "group": "core",
+      "scene": "平板撑过一半",
+      "emotion": "振奋鼓励",
+      "text": "已经撑过一半啦！状态超级稳，核心继续绷紧，你可以的！"
+    },
+    {
+      "id": "plank_last_15",
+      "filename": "plank_last_15.mp3",
+      "group": "core",
+      "scene": "平板最后 15 秒",
+      "emotion": "热血冲刺",
+      "text": "只剩最后十五秒啦！咬牙顶住，胜利就在眼前！"
+    },
+    {
+      "id": "plank_last_10",
+      "filename": "plank_last_10.mp3",
+      "group": "core",
+      "scene": "平板最后 10 秒",
+      "emotion": "高能呐喊、全力打气",
+      "text": "最后十秒！核心锁死，绝不放弃，加油加油！"
+    },
+    {
+      "id": "plank_final_5",
+      "filename": "plank_final_5.mp3",
+      "group": "core",
+      "scene": "平板最后 5 秒倒数",
+      "emotion": "清脆激昂、一秒一拍",
+      "text": "五！四！三！二！一！停！"
+    },
+    {
+      "id": "rest_great",
+      "filename": "rest_great.mp3",
+      "group": "core",
+      "scene": "单组完成休息夸赞",
+      "emotion": "轻松愉悦、解压表扬",
+      "text": "呼，这组太棒啦！放下休息喘口气，抖抖手臂放松一下。"
+    },
+    {
+      "id": "rest_almost",
+      "filename": "rest_almost.mp3",
+      "group": "core",
+      "scene": "休息还剩 5 秒提醒",
+      "emotion": "温和提示、准备起势",
+      "text": "休息还剩五秒，慢慢就位准备下一组哦！"
+    },
+    {
+      "id": "last_3_reps",
+      "filename": "last_3_reps.mp3",
+      "group": "core",
+      "scene": "最后 3 次冲刺",
+      "emotion": "激昂加油",
+      "text": "还剩最后三个！稳住节奏，加油冲！"
+    },
+    {
+      "id": "last_1_rep",
+      "filename": "last_1_rep.mp3",
+      "group": "core",
+      "scene": "最后 1 次收官",
+      "emotion": "爽快欢呼",
+      "text": "最后一个，标准完成，漂亮！"
+    },
+    {
+      "id": "session_complete",
+      "filename": "session_complete.mp3",
+      "group": "core",
+      "scene": "三件套全部通关",
+      "emotion": "超级开心、暖心收尾",
+      "text": "哇塞！今晚居家三件套全部通关啦！三项记录我都帮你自动存进日历了，快喝口水拉伸一下，明天见呀！"
+    },
+    {
+      "id": "pace_down",
+      "filename": "pace_down.mp3",
+      "group": "core",
+      "scene": "离心下放口令",
+      "emotion": "轻快短促",
+      "text": "慢下"
+    },
+    {
+      "id": "coach_pushup_start",
+      "filename": "coach_pushup_start.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 俯卧撑识别开始",
+      "emotion": "清晰有力、干脆",
+      "text": "俯卧撑开始！"
+    },
+    {
+      "id": "coach_crunch_start",
+      "filename": "coach_crunch_start.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 仰卧起坐识别开始",
+      "emotion": "清晰有力、干脆",
+      "text": "仰卧起坐开始！"
+    },
+    {
+      "id": "coach_plank_start",
+      "filename": "coach_plank_start.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板支撑识别开始",
+      "emotion": "沉稳有力、鼓励",
+      "text": "平板支撑开始，收紧核心！"
+    },
+    {
+      "id": "coach_pushup_done",
+      "filename": "coach_pushup_done.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 俯卧撑完成",
+      "emotion": "开心肯定、带笑意",
+      "text": "俯卧撑完成，干得漂亮！"
+    },
+    {
+      "id": "coach_crunch_done",
+      "filename": "coach_crunch_done.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 仰卧起坐完成",
+      "emotion": "开心肯定、带笑意",
+      "text": "仰卧起坐完成，干得漂亮！"
+    },
+    {
+      "id": "coach_plank_done",
+      "filename": "coach_plank_done.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板支撑完成",
+      "emotion": "振奋表扬",
+      "text": "平板支撑完成，太棒了！"
+    },
+    {
+      "id": "coach_session_end",
+      "filename": "coach_session_end.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 训练结束",
+      "emotion": "暖心收尾、肯定",
+      "text": "训练结束，干得漂亮！"
+    },
+    {
+      "id": "coach_camera_ready",
+      "filename": "coach_camera_ready.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 摄像头就绪",
+      "emotion": "友好提示、轻快",
+      "text": "摄像头已就绪，开始识别！"
+    },
+    {
+      "id": "coach_no_person",
+      "filename": "coach_no_person.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 未检测到人",
+      "emotion": "温和提醒、耐心",
+      "text": "没看到你，请调整位置，让全身进入画面"
+    },
+    {
+      "id": "coach_pushup_deep",
+      "filename": "coach_pushup_deep.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 俯卧撑纠姿：下放不够深",
+      "emotion": "细心提醒、鼓励",
+      "text": "下放不够深，胸口再贴近地面一点"
+    },
+    {
+      "id": "coach_pushup_deep_more",
+      "filename": "coach_pushup_deep_more.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 俯卧撑纠姿：再低一点",
+      "emotion": "温和鼓励",
+      "text": "下放差一点点，再低一点就更标准了"
+    },
+    {
+      "id": "coach_pushup_lock",
+      "filename": "coach_pushup_lock.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 俯卧撑纠姿：顶端没锁住",
+      "emotion": "清晰提醒",
+      "text": "推起时手臂没完全伸直，顶端锁住"
+    },
+    {
+      "id": "coach_pushup_sym",
+      "filename": "coach_pushup_sym.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 俯卧撑纠姿：两侧不均",
+      "emotion": "细心提醒",
+      "text": "两侧肩膀不太平，注意两手均匀发力"
+    },
+    {
+      "id": "coach_pushup_tempo",
+      "filename": "coach_pushup_tempo.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 俯卧撑纠姿：节奏太快",
+      "emotion": "温和提醒、稳节奏",
+      "text": "有点快，慢下慢上，控制节奏"
+    },
+    {
+      "id": "coach_praise_pushup",
+      "filename": "coach_praise_pushup.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 俯卧撑表扬",
+      "emotion": "热情肯定、带笑意",
+      "text": "很标准，漂亮！"
+    },
+    {
+      "id": "coach_situp_arm",
+      "filename": "coach_situp_arm.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 仰卧起坐纠姿：摆臂借力",
+      "emotion": "细心提醒、鼓励",
+      "text": "手离开头后、靠摆臂借力了，腹部发力卷起来"
+    },
+    {
+      "id": "coach_situp_amp",
+      "filename": "coach_situp_amp.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 仰卧起坐纠姿：幅度偏低",
+      "emotion": "鼓励、提气",
+      "text": "起身幅度偏低，再卷高一点，呼气发力"
+    },
+    {
+      "id": "coach_situp_fast",
+      "filename": "coach_situp_fast.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 仰卧起坐纠姿：起太急",
+      "emotion": "温和提醒、稳节奏",
+      "text": "起得太急，慢一点感受腹肌收缩"
+    },
+    {
+      "id": "coach_praise_situp",
+      "filename": "coach_praise_situp.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 仰卧起坐表扬",
+      "emotion": "热情肯定、带笑意",
+      "text": "第一个很到位，漂亮！"
+    },
+    {
+      "id": "coach_plank_slide",
+      "filename": "coach_plank_slide.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板纠姿：身体前滑",
+      "emotion": "清晰提醒、稳核心",
+      "text": "身体在慢慢往前滑，收住核心，别往前蹭"
+    },
+    {
+      "id": "coach_plank_sway",
+      "filename": "coach_plank_sway.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板纠姿：臀部晃动",
+      "emotion": "清晰提醒、绷紧",
+      "text": "臀部在晃，夹紧臀肌，把身体绷成一条线"
+    },
+    {
+      "id": "coach_plank_steady",
+      "filename": "coach_plank_steady.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板体态表扬",
+      "emotion": "温暖肯定",
+      "text": "姿势很稳，保持住！"
+    },
+    {
+      "id": "coach_plank_5s",
+      "filename": "coach_plank_5s.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板 5 秒里程碑",
+      "emotion": "轻快鼓励",
+      "text": "已经5秒了，稳住，呼吸别憋着！"
+    },
+    {
+      "id": "coach_plank_10s",
+      "filename": "coach_plank_10s.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板 10 秒里程碑",
+      "emotion": "振奋表扬",
+      "text": "10秒达成，太棒了！再坚持一下！"
+    },
+    {
+      "id": "coach_plank_15s",
+      "filename": "coach_plank_15s.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板 15 秒里程碑",
+      "emotion": "沉稳鼓励",
+      "text": "15秒了，核心真稳，继续保持！"
+    },
+    {
+      "id": "coach_plank_20s",
+      "filename": "coach_plank_20s.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板 20 秒里程碑",
+      "emotion": "振奋鼓励",
+      "text": "20秒了，非常棒，坚持住！"
+    },
+    {
+      "id": "coach_plank_30s",
+      "filename": "coach_plank_30s.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板 30 秒里程碑",
+      "emotion": "振奋鼓励",
+      "text": "30秒了，非常棒，坚持住！"
+    },
+    {
+      "id": "coach_plank_45s",
+      "filename": "coach_plank_45s.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板 45 秒里程碑",
+      "emotion": "振奋鼓励",
+      "text": "45秒了，非常棒，坚持住！"
+    },
+    {
+      "id": "coach_plank_60s",
+      "filename": "coach_plank_60s.mp3",
+      "group": "coach",
+      "scene": "视频陪练 · 平板 60 秒里程碑",
+      "emotion": "振奋鼓励",
+      "text": "60秒了，非常棒，坚持住！"
+    },
+    {
+      "id": "rep_1",
+      "filename": "rep_1.mp3",
+      "group": "rep",
+      "scene": "第 1 次报数",
+      "emotion": "利落有节奏",
+      "text": "一！"
+    },
+    {
+      "id": "rep_2",
+      "filename": "rep_2.mp3",
+      "group": "rep",
+      "scene": "第 2 次报数",
+      "emotion": "利落有节奏",
+      "text": "二！"
+    },
+    {
+      "id": "rep_3",
+      "filename": "rep_3.mp3",
+      "group": "rep",
+      "scene": "第 3 次报数",
+      "emotion": "利落有节奏",
+      "text": "三！"
+    },
+    {
+      "id": "rep_4",
+      "filename": "rep_4.mp3",
+      "group": "rep",
+      "scene": "第 4 次报数",
+      "emotion": "利落有节奏",
+      "text": "四！"
+    },
+    {
+      "id": "rep_5",
+      "filename": "rep_5.mp3",
+      "group": "rep",
+      "scene": "第 5 次报数",
+      "emotion": "清脆上扬、带肯定感",
+      "text": "五！"
+    },
+    {
+      "id": "rep_6",
+      "filename": "rep_6.mp3",
+      "group": "rep",
+      "scene": "第 6 次报数",
+      "emotion": "利落有节奏",
+      "text": "六！"
+    },
+    {
+      "id": "rep_7",
+      "filename": "rep_7.mp3",
+      "group": "rep",
+      "scene": "第 7 次报数",
+      "emotion": "利落有节奏",
+      "text": "七！"
+    },
+    {
+      "id": "rep_8",
+      "filename": "rep_8.mp3",
+      "group": "rep",
+      "scene": "第 8 次报数",
+      "emotion": "利落有节奏",
+      "text": "八！"
+    },
+    {
+      "id": "rep_9",
+      "filename": "rep_9.mp3",
+      "group": "rep",
+      "scene": "第 9 次报数",
+      "emotion": "利落有节奏",
+      "text": "九！"
+    },
+    {
+      "id": "rep_10",
+      "filename": "rep_10.mp3",
+      "group": "rep",
+      "scene": "第 10 次报数",
+      "emotion": "清脆上扬、带肯定感",
+      "text": "十！"
+    },
+    {
+      "id": "rep_11",
+      "filename": "rep_11.mp3",
+      "group": "rep",
+      "scene": "第 11 次报数",
+      "emotion": "利落有节奏",
+      "text": "十一！"
+    },
+    {
+      "id": "rep_12",
+      "filename": "rep_12.mp3",
+      "group": "rep",
+      "scene": "第 12 次报数",
+      "emotion": "利落有节奏",
+      "text": "十二！"
+    },
+    {
+      "id": "rep_13",
+      "filename": "rep_13.mp3",
+      "group": "rep",
+      "scene": "第 13 次报数",
+      "emotion": "利落有节奏",
+      "text": "十三！"
+    },
+    {
+      "id": "rep_14",
+      "filename": "rep_14.mp3",
+      "group": "rep",
+      "scene": "第 14 次报数",
+      "emotion": "利落有节奏",
+      "text": "十四！"
+    },
+    {
+      "id": "rep_15",
+      "filename": "rep_15.mp3",
+      "group": "rep",
+      "scene": "第 15 次报数",
+      "emotion": "清脆上扬、带肯定感",
+      "text": "十五！"
+    },
+    {
+      "id": "rep_16",
+      "filename": "rep_16.mp3",
+      "group": "rep",
+      "scene": "第 16 次报数",
+      "emotion": "利落有节奏",
+      "text": "十六！"
+    },
+    {
+      "id": "rep_17",
+      "filename": "rep_17.mp3",
+      "group": "rep",
+      "scene": "第 17 次报数",
+      "emotion": "利落有节奏",
+      "text": "十七！"
+    },
+    {
+      "id": "rep_18",
+      "filename": "rep_18.mp3",
+      "group": "rep",
+      "scene": "第 18 次报数",
+      "emotion": "利落有节奏",
+      "text": "十八！"
+    },
+    {
+      "id": "rep_19",
+      "filename": "rep_19.mp3",
+      "group": "rep",
+      "scene": "第 19 次报数",
+      "emotion": "利落有节奏",
+      "text": "十九！"
+    },
+    {
+      "id": "rep_20",
+      "filename": "rep_20.mp3",
+      "group": "rep",
+      "scene": "第 20 次报数",
+      "emotion": "清脆上扬、带肯定感",
+      "text": "二十！"
+    },
+    {
+      "id": "rep_21",
+      "filename": "rep_21.mp3",
+      "group": "rep",
+      "scene": "第 21 次报数",
+      "emotion": "利落有节奏",
+      "text": "二十一！"
+    },
+    {
+      "id": "rep_22",
+      "filename": "rep_22.mp3",
+      "group": "rep",
+      "scene": "第 22 次报数",
+      "emotion": "利落有节奏",
+      "text": "二十二！"
+    },
+    {
+      "id": "rep_23",
+      "filename": "rep_23.mp3",
+      "group": "rep",
+      "scene": "第 23 次报数",
+      "emotion": "利落有节奏",
+      "text": "二十三！"
+    },
+    {
+      "id": "rep_24",
+      "filename": "rep_24.mp3",
+      "group": "rep",
+      "scene": "第 24 次报数",
+      "emotion": "利落有节奏",
+      "text": "二十四！"
+    },
+    {
+      "id": "rep_25",
+      "filename": "rep_25.mp3",
+      "group": "rep",
+      "scene": "第 25 次报数",
+      "emotion": "清脆上扬、带肯定感",
+      "text": "二十五！"
+    }
+  ]
+}
