@@ -87,13 +87,49 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "71c9fea7d117c736dafaaf0daa4a403e"
   }, {
     "url": "index.html",
-    "revision": "e4584216d29d602f5b1cea49054a9eb7"
+    "revision": "57033ffc3515496bcf37bf378e61dce5"
   }, {
     "url": "icon.svg",
     "revision": "c140aedf7162a96d8408c2572f7270ac"
   }, {
     "url": "apple-touch-icon.png",
     "revision": "f2a2dd6a907ed2a5c1d8b84f5c42ac24"
+  }, {
+    "url": "src/assets/images/studio_tumbling_roll.jpg",
+    "revision": "20ecbd33622857e9149ab87ed37518cb"
+  }, {
+    "url": "src/assets/images/studio_tumbling_peak.jpg",
+    "revision": "74aaef66fe9cc9840fefdbc261626b23"
+  }, {
+    "url": "src/assets/images/studio_pullover_p2.jpg",
+    "revision": "6a6dbfde0cf0d09aa8fea353351322b6"
+  }, {
+    "url": "src/assets/images/studio_pullover_p1.jpg",
+    "revision": "c10aaf0b3a1b3bf43d2b9de118948a53"
+  }, {
+    "url": "src/assets/images/studio_pbar_vault.jpg",
+    "revision": "a683a6c1e0858be6885728f6d3430926"
+  }, {
+    "url": "src/assets/images/studio_pbar_swing_1797678803377.jpg",
+    "revision": "6407d607d2e937e1ea0d7c0034298792"
+  }, {
+    "url": "src/assets/images/studio_pbar_swing_1797677747295.jpg",
+    "revision": "e72203fd98fa4e80540d9ebd3c57a7b6"
+  }, {
+    "url": "src/assets/images/studio_pbar_lsit.jpg",
+    "revision": "dd0512573229c2465f3238aae907c894"
+  }, {
+    "url": "src/assets/images/studio_mat_tumbling_1797678803785.jpg",
+    "revision": "0be8cec5f2bfe89acb73f2ecd4e14e1e"
+  }, {
+    "url": "src/assets/images/studio_mat_tumbling_1797677747133.jpg",
+    "revision": "41ab01266cff6b4f247d6c6afe16198f"
+  }, {
+    "url": "src/assets/images/studio_bar_pullover_1797678802344.jpg",
+    "revision": "0371c1621beecb6017894bec43966c58"
+  }, {
+    "url": "src/assets/images/studio_bar_pullover_1797677746881.jpg",
+    "revision": "84dc46dd801d8da974c4d47edb4a4aad"
   }, {
     "url": "src/assets/images/posture_wall_crunch_full.jpg",
     "revision": "ac853d3834fd5b3be0e30ccd659b804b"
@@ -200,34 +236,25 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/posture_wall_crunch_full-CwVgAF7w.jpg",
+    "url": "assets/studio_tumbling_peak-t8gnW-Pn.jpg",
     "revision": null
   }, {
-    "url": "assets/posture_wall_crunch_close-Bg_uYiTE.jpg",
+    "url": "assets/studio_pullover_p1-DrlOWRfv.jpg",
+    "revision": null
+  }, {
+    "url": "assets/studio_pbar_lsit-BDNJHAzU.jpg",
+    "revision": null
+  }, {
+    "url": "assets/posture_wall_crunch_full-CwVgAF7w.jpg",
     "revision": null
   }, {
     "url": "assets/posture_pushup_full-BfHP4ome.jpg",
     "revision": null
   }, {
-    "url": "assets/posture_pushup_close-ikKUTcA1.jpg",
-    "revision": null
-  }, {
     "url": "assets/posture_pullup_side-BTmDowun.jpg",
     "revision": null
   }, {
-    "url": "assets/posture_pullup_dual_1797576386297-V-9YjC_e.jpg",
-    "revision": null
-  }, {
-    "url": "assets/posture_pullup_back-rCl3PUBC.jpg",
-    "revision": null
-  }, {
-    "url": "assets/posture_leg_stretch_hip-CqfbTYa_.jpg",
-    "revision": null
-  }, {
     "url": "assets/posture_leg_stretch_full-6NUDvybw.jpg",
-    "revision": null
-  }, {
-    "url": "assets/posture_jump_legs-Cxn6PJ1X.jpg",
     "revision": null
   }, {
     "url": "assets/posture_jump_full-DqQxuBG6.jpg",
@@ -236,25 +263,10 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/posture_dips_side-BodUKdro.jpg",
     "revision": null
   }, {
-    "url": "assets/posture_dips_front-X3vFaBpJ.jpg",
-    "revision": null
-  }, {
-    "url": "assets/posture_dips_dual_1797576389043-oQEd7PYF.jpg",
-    "revision": null
-  }, {
     "url": "assets/posture_calf_full-9ARAZP8L.jpg",
     "revision": null
   }, {
-    "url": "assets/posture_calf_ankles-BDvZ8n2d.jpg",
-    "revision": null
-  }, {
     "url": "assets/posture_bwsquat_side-BLoaLDcw.jpg",
-    "revision": null
-  }, {
-    "url": "assets/posture_bwsquat_lower-CC5HvanT.jpg",
-    "revision": null
-  }, {
-    "url": "assets/posture_barbell_squat_dual_1797576389173-BvzXtroU.jpg",
     "revision": null
   }, {
     "url": "assets/posture_barbell_side-BtSEikX4.jpg",
@@ -275,37 +287,10 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/plank_correct_form_1797217050554-Cuimn2Lx.jpg",
     "revision": null
   }, {
-    "url": "assets/park_tumbling_peak-UDpfoJiW.jpg",
+    "url": "assets/index-CuD--fiJ.css",
     "revision": null
   }, {
-    "url": "assets/park_tumbling_land-CBtjurgA.jpg",
-    "revision": null
-  }, {
-    "url": "assets/park_pullup_real-ByxMk_BY.jpg",
-    "revision": null
-  }, {
-    "url": "assets/park_pullover_top-D5Dhm2bf.jpg",
-    "revision": null
-  }, {
-    "url": "assets/park_pullover_kick-DSIKG53S.jpg",
-    "revision": null
-  }, {
-    "url": "assets/park_pbar_vault-_a_SUv31.jpg",
-    "revision": null
-  }, {
-    "url": "assets/park_pbar_lsit-lNBMY9VW.jpg",
-    "revision": null
-  }, {
-    "url": "assets/park_barbell_stand-B-MUVqQR.jpg",
-    "revision": null
-  }, {
-    "url": "assets/park_barbell_lowstart-H_QdosAJ.jpg",
-    "revision": null
-  }, {
-    "url": "assets/index-uJnG8JYA.js",
-    "revision": null
-  }, {
-    "url": "assets/index-CzwCl-WZ.css",
+    "url": "assets/index-BbGT3cwx.js",
     "revision": null
   }, {
     "url": "assets/aistudio/670442fd2527156f80a3c524ac1152fa_0a2ab2af.jpg",
@@ -360,6 +345,15 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     plugins: [new workbox.ExpirationPlugin({
       maxEntries: 20,
       maxAgeSeconds: 7776000
+    }), new workbox.CacheableResponsePlugin({
+      statuses: [0, 200]
+    })]
+  }), 'GET');
+  workbox.registerRoute(/\/voices\/.*\.(?:mp3|json)$/i, new workbox.CacheFirst({
+    "cacheName": "wenhe-voice-packs-cache",
+    plugins: [new workbox.ExpirationPlugin({
+      maxEntries: 120,
+      maxAgeSeconds: 15552000
     }), new workbox.CacheableResponsePlugin({
       statuses: [0, 200]
     })]
