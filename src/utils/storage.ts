@@ -12,6 +12,11 @@ import { CHALLENGE_DAYS } from '../data/plankData';
 
 const STORAGE_KEY = 'wenhe_plank_state_v1';
 
+/** Per-user local cache key: the phone number is the unique user id. */
+export function stateKeyFor(phone: string): string {
+  return `wenhe_plank_state_v2:${phone}`;
+}
+
 export const DEFAULT_SETTINGS: GuidanceSettings = {
   voiceEnabled: true,
   voicePackId: 'zhixia-gentle',
@@ -78,11 +83,26 @@ export function getRelativeDateLabel(dateKey: string, todayKey: string = getLoca
   return formatShortDate(dateKey);
 }
 
-export function loadStoredState(): StoredAppState {
+export function loadStoredState(phone?: string): StoredAppState {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const key = phone ? stateKeyFor(phone) : STORAGE_KEY;
+    const raw = window.localStorage.getItem(key);
     if (!raw) return DEFAULT_STATE;
     const parsed = JSON.parse(raw) as Partial<StoredAppState>;
+    return hydrateStoredState(parsed);
+  } catch {
+    return DEFAULT_STATE;
+  }
+}
+
+/**
+ * Normalise any partial / legacy / server-stored state object into a complete
+ * StoredAppState (fills defaults, backfills effort, migrates voice pack).
+ */
+export function hydrateStoredState(
+  parsed: Partial<StoredAppState> | null | undefined
+): StoredAppState {
+  try {
     if (!parsed || typeof parsed !== 'object') return DEFAULT_STATE;
 
     const records = Array.isArray(parsed.records) ? parsed.records : [];
@@ -171,9 +191,10 @@ export function loadStoredState(): StoredAppState {
   }
 }
 
-export function saveStoredState(state: StoredAppState): void {
+export function saveStoredState(state: StoredAppState, phone?: string): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const key = phone ? stateKeyFor(phone) : STORAGE_KEY;
+    window.localStorage.setItem(key, JSON.stringify(state));
   } catch {
     // Gracefully ignore storage quota / private mode errors
   }

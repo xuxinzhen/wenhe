@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
   BookOpen,
   CalendarCheck,
   CalendarDays,
   CheckCircle2,
+  Cloud,
+  CloudOff,
+  Loader2,
+  LogOut,
   Maximize,
   Minimize,
+  UserRound,
 } from 'lucide-react';
 import type {
   ActiveTab,
@@ -35,10 +40,19 @@ import {
   computeTotalStrengthSets,
   getLocalDateKey,
   getNextChallengeDay,
+  hydrateStoredState,
   loadStoredState,
   parseImportedState,
   saveStoredState,
 } from './utils/storage';
+import {
+  fetchServerState,
+  getAuth,
+  putServerState,
+  setAuth as saveAuth,
+  type AuthInfo,
+} from './api/server';
+import { LoginView } from './components/LoginView';
 import { BUILTIN_EXERCISES } from './data/parkWorkoutData';
 import {
   clearAllBodyPhotos,
@@ -71,8 +85,19 @@ const NAV_ITEMS: Array<{
   { id: 'guide', label: '姿势', icon: BookOpen },
 ];
 
+type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline';
+
 export default function App() {
-  const [appState, setAppState] = useState<StoredAppState>(() => loadStoredState());
+  const [auth, setAuth] = useState<AuthInfo | null>(() => getAuth());
+  const [appState, setAppState] = useState<StoredAppState>(() => {
+    const a = getAuth();
+    return a ? loadStoredState(a.phone) : DEFAULT_STATE;
+  });
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const hydratedRef = useRef(false);
+  const appStateRef = useRef(appState);
+  appStateRef.current = appState;
+  const saveTimerRef = useRef<number | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('train');
   const [focusExerciseId, setFocusExerciseId] = useState<string | null>(null);
   const [activeSession, setActiveSession] = useState<WorkoutSessionConfig | null>(null);
@@ -118,10 +143,108 @@ export default function App() {
     }
   };
 
-  // Sync every state update cleanly to localStorage
+  // ---- Per-user state: server is the source of truth, localStorage is cache --
   useEffect(() => {
-    saveStoredState(appState);
-  }, [appState]);
+    if (!auth) {
+      hydratedRef.current = false;
+      return;
+    }
+    let cancelled = false;
+    hydratedRef.current = false;
+    setSyncStatus('syncing');
+    (async () => {
+      try {
+        const res = await fetchServerState(auth);
+        if (cancelled) return;
+        if (res.state) {
+          setAppState(hydrateStoredState(res.state as Partial<StoredAppState>));
+          setSyncStatus('synced');
+        } else {
+          // First login for this phone on this server: seed with local cache
+          const local = loadStoredState(auth.phone);
+          setAppState(local);
+          try {
+            await putServerState(auth, local);
+            if (!cancelled) setSyncStatus('synced');
+          } catch {
+            if (!cancelled) setSyncStatus('offline');
+          }
+        }
+      } catch {
+        if (cancelled) return;
+        setAppState(loadStoredState(auth.phone));
+        setSyncStatus('offline');
+      } finally {
+        if (!cancelled) hydratedRef.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [auth]);
+
+  // Persist every change locally right away + debounce-push to the server
+  useEffect(() => {
+    if (!auth) return;
+    saveStoredState(appState, auth.phone);
+    if (!hydratedRef.current) return;
+    setSyncStatus('syncing');
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(async () => {
+      saveTimerRef.current = null;
+      try {
+        await putServerState(auth, appStateRef.current);
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('offline');
+      }
+    }, 650);
+  }, [appState, auth]);
+
+  // Best-effort flush when the app is sent to background / closed
+  useEffect(() => {
+    if (!auth) return;
+    const flush = () => {
+      if (!hydratedRef.current) return;
+      try {
+        void putServerState(auth, appStateRef.current, true);
+      } catch {
+        // ignore
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [auth]);
+
+  const handleLoggedIn = (a: AuthInfo) => {
+    saveAuth(a);
+    hydratedRef.current = false;
+    setAppState(loadStoredState(a.phone));
+    setSyncStatus('syncing');
+    setAuth(a);
+  };
+
+  const handleLogout = () => {
+    if (auth && hydratedRef.current) {
+      try {
+        void putServerState(auth, appStateRef.current, true);
+      } catch {
+        // ignore
+      }
+    }
+    saveAuth(null);
+    hydratedRef.current = false;
+    setAuth(null);
+    setAppState(DEFAULT_STATE);
+    setActiveTab('train');
+  };
 
   // Auto-dismiss transient toast feedback
   useEffect(() => {
@@ -700,6 +823,18 @@ export default function App() {
     setToastMessage('已成功恢复本地训练备份数据');
   };
 
+  if (!auth) {
+    return <LoginView onLogin={handleLoggedIn} />;
+  }
+
+  const syncMeta: Record<SyncStatus, { label: string; cls: string }> = {
+    idle: { label: '本机同步', cls: 'text-[#8E98A8]' },
+    syncing: { label: '同步中…', cls: 'text-sky-300' },
+    synced: { label: '已同步到本机', cls: 'text-emerald-300' },
+    offline: { label: '离线 · 仅本机缓存', cls: 'text-amber-300' },
+  };
+  const syncInfo = syncMeta[syncStatus];
+
   return (
     <div className="min-h-dvh bg-[#0B0D10] text-[#F4F6F8] flex flex-col lg:flex-row">
       {/* Desktop Left Navigation Rail (lg+) */}
@@ -734,14 +869,47 @@ export default function App() {
           </nav>
         </div>
 
-        <div className="rounded-2xl bg-[#14181F] border border-white/8 p-4 space-y-3">
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-[#14181F] border border-white/8 p-4 space-y-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#C8F53B]/12 text-[#C8F53B] flex items-center justify-center shrink-0">
+                <UserRound className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#F4F6F8] tabular-nums">
+                  {auth.masked}
+                </p>
+                <p className={`text-[11px] flex items-center gap-1 ${syncInfo.cls}`}>
+                  {syncStatus === 'syncing' ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : syncStatus === 'offline' ? (
+                    <CloudOff className="w-3 h-3" />
+                  ) : (
+                    <Cloud className="w-3 h-3" />
+                  )}
+                  {syncInfo.label}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full min-h-[36px] rounded-xl bg-white/[0.05] hover:bg-white/[0.09] text-xs font-medium text-[#B9C4D2] flex items-center justify-center gap-1.5"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              切换用户 / 退出
+            </button>
+          </div>
+
+          <div className="rounded-2xl bg-[#14181F] border border-white/8 p-4 space-y-3">
           <div>
-            <p className="text-xs font-semibold text-[#F4F6F8]">离线原生与单页版</p>
+            <p className="text-xs font-semibold text-[#F4F6F8]">本机服务架构</p>
             <p className="text-xs text-[#8E98A8] mt-1 leading-relaxed">
-              支持安装到手机桌面，断网也能记录平板与公园力量训练。
+              手机浏览器、APK 套壳都访问这台电脑上的服务；训练记录按手机号保存在本机。
             </p>
           </div>
           <PWAInstallButton variant="card" />
+          </div>
         </div>
       </aside>
 
@@ -752,6 +920,17 @@ export default function App() {
             稳核 <span className="text-[#C8F53B]">PLANK</span>
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('退出当前账号并切换用户？')) handleLogout();
+              }}
+              aria-label={`当前用户 ${auth.masked}，点击退出`}
+              className="min-h-10 px-2 rounded-xl text-[11px] font-semibold border bg-[#14181F] border-white/10 text-[#B9C4D2] flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0"
+            >
+              <UserRound className="w-3.5 h-3.5 text-[#C8F53B]" />
+              <span>{auth.masked}</span>
+            </button>
             {canFullscreen && (
               <button
                 type="button"
@@ -771,7 +950,6 @@ export default function App() {
                 <span>{isFullscreen ? '退出' : '全屏'}</span>
               </button>
             )}
-            <PWAInstallButton variant="compact" />
           </div>
         </div>
       </header>

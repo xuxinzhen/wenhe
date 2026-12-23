@@ -1,38 +1,59 @@
-# 稳核 Plank — 小米 14 Pro 安卓 APK 打包与安装指南
+# 稳核 Plank — 安卓 APK 套壳打包与安装指南
 
-本工程已完成 **Capacitor Android 原生套壳配置**（`android/` 目录），并专门针对小米 14 Pro 做了以下原生适配：
-- 全程沉浸暗黑状态栏与底部导航栏（`#0B0D10`），启动无白屏闪烁、无任何浏览器地址栏
-- 自动保持训练期间屏幕常亮（`FLAG_KEEP_SCREEN_ON`）与竖屏锁定
-- WebView 免阻断播放呼吸节奏音效与中文语音提醒
-- 已替换全套暗黑荧光绿原生桌面图标，应用内自动隐藏多余的“下载/全屏”按钮
+> 新架构下 **APK 只是套壳**：WebView 启动后直接加载家里电脑上的本机服务地址（`https://<电脑IP>:8787`），
+> 页面、接口、视频识别、TTS 全部由电脑提供。APK 内不再包含业务逻辑，电脑端更新后 App 无需重装。
 
----
-
-## 方式一：免装 Android Studio，云端一键出 APK（最推荐）
-
-项目已内置 `.github/workflows/build-android-apk.yml` 自动打包工作流：
-1. 在 AI Studio 右上角点击 **Export / Download**（或 **Save to GitHub**）将项目推送到你的 GitHub 仓库（公开或私有仓库均可）。
-2. 打开仓库的 **Actions** 标签页，点击 **Build Android APK (Xiaomi 14 Pro)** → 点右侧 **Run workflow**（首次推送后也会自动触发）。
-3. 等待约 2 分钟编译完成，在底部 **Artifacts** 点击下载 **WenHePlank-Android-APK**，解压得到 `app-debug.apk`。
-4. 把 `app-debug.apk` 传到小米 14 Pro 点击安装（或在电脑连 USB 后执行 `adb install -r app-debug.apk`）。
-
----
-
-## 方式二：在本机电脑直接通过 USB 装到小米 14 Pro
-
-如果电脑已安装 **Node.js + JDK 21 + Android Studio / Android SDK**，并且小米 14 Pro 已连接 USB 并开启「USB 调试」和「USB 安装」：
+## 0. 先启动电脑端服务
 
 ```bash
-# 1. 安装依赖并同步最新前端资源到安卓工程
-npm install
-npm run android:sync
+# 项目根目录（Windows 可双击 start-wenhe.bat）
+python -m server
+```
 
-# 2. 编译 Debug APK
+终端会打印 `手机 / APK 访问 (摄像头可用): https://<电脑IP>:8787`，记下这个 HTTPS 地址。
+首次在手机上使用前，请按 `README.md` 的「手机首次信任根证书」安装 `server/certs/wenhe-ca.crt`
+（APK 的 WebView 通过 `network_security_config.xml` 信任用户 CA；不装 CA 会白屏/拒绝加载）。
+
+套壳已配置的原生能力：
+- 沉浸暗黑状态栏/导航栏（`#0B0D10`）、竖屏锁定、训练期间屏幕常亮
+- `CAMERA` 权限 + WebView `getUserMedia`（视频陪练采集摄像头）
+- `usesCleartextTraffic` + 用户 CA 信任（`res/xml/network_security_config.xml`）
+- 应用内隐藏多余的「下载/全屏」入口
+
+---
+
+## 方式一：GitHub Actions 云端出 APK（推荐，无需本机装 Android 环境）
+
+1. 把项目推送到 GitHub 仓库（公开或私有均可）。
+2. 打开仓库 **Actions** → 选择 **Build Android APK Shell (WenHe)** → **Run workflow**。
+3. 在 `server_url` 输入框填入你的电脑服务地址，例如 `https://192.168.1.20:8787`（必须是 HTTPS 地址，否则摄像头不可用）。
+4. 约 2 分钟编译完成，在 **Artifacts** 下载 **WenHePlank-Android-APK**，解压得到 `app-debug.apk`。
+5. 传到手机安装（或 `adb install -r app-debug.apk`）。
+
+> 电脑 IP 变了怎么办？重新跑一次 workflow 填新地址即可；或者手机浏览器直接访问新地址（纯 HTML 无需 APK）。
+
+---
+
+## 方式二：本机编译（需要 Node.js 22 + JDK 21 + Android SDK）
+
+```bash
+npm install --legacy-peer-deps
+npm run build
+
+# 指定电脑服务地址（二选一）
+# PowerShell:
+$env:WENHE_SERVER_URL="https://192.168.1.20:8787"; npx cap sync android
+# bash:
+WENHE_SERVER_URL="https://192.168.1.20:8787" npx cap sync android
+
 cd android
 ./gradlew assembleDebug
-
-# 3. 直接通过 USB 安装到小米 14 Pro
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-也可以直接用 **Android Studio** 打开 `android/` 文件夹，左上角选中你的 **Xiaomi 14 Pro** 设备后点击绿色 **Run (▶)** 按钮即可自动编译并安装启动。
+也可以直接用 Android Studio 打开 `android/` 目录，选设备后点 Run。
+
+配置说明：
+- 地址来自 `capacitor.config.ts` 的 `server.url`（环境变量 `WENHE_SERVER_URL`，未设置时默认 `https://192.168.1.20:8787`）。
+- `npx cap sync android` 会按当前配置重写 `android/app/src/main/assets/capacitor.config.json`，并保留 `AndroidManifest.xml` 与 `res/xml/network_security_config.xml` 中的原生改动。
+- 真机排查：若 WebView 打不开页面，先用手机浏览器打开同一 `https://<IP>:8787` 确认证书已信任；若摄像头无画面，到系统设置里给「稳核Plank」授予相机权限。

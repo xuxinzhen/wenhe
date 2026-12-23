@@ -1,0 +1,108 @@
+# 稳核 WenHe · 居家三件套 + 视频陪练（本机服务架构）
+
+稳核是一个面向家庭场景的居家训练应用：**手机/浏览器只是屏幕和摄像头，家里这台电脑是唯一的服务端与算力中心**。
+
+- 📱 **纯 HTML 访问**：手机或电脑浏览器打开 `https://<电脑IP>:8787` 即可使用（无需装任何 App）
+- 🧩 **APK 只是套壳**：Capacitor WebView 直接加载上面的地址，不含业务逻辑，服务端升级后 App 不用重新发版
+- 👤 **手机号登录**：输入手机号即可进入，无需验证码/密码，手机号只作为唯一 ID 区分用户，数据按用户存本机 SQLite
+- 🎥 **视频陪练进三件套**：居家三件套（俯卧撑 / 靠墙仰卧摸腿 / 平板支撑）支持摄像头实时识别——**自动计数、姿势纠正、打气鼓励、里程碑报时**，语音播报由服务端 TTS 合成后回到手机播放
+
+> 详细设计、原项目分析与实测数据见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)；APK 打包见 [`ANDROID_BUILD_GUIDE.md`](ANDROID_BUILD_GUIDE.md)。
+
+---
+
+## 快速开始
+
+### 1. 启动本机服务（Windows 一键）
+
+双击项目根目录的 **`start-wenhe.bat`**，或在终端执行：
+
+```bash
+# 需要 Python 3.11（已装 mediapipe / fastapi / opencv 等，见 server/requirements.txt）
+python -m server
+```
+
+启动后终端会打印可用地址，例如：
+
+```
+手机 / APK 访问 (摄像头可用):  https://192.168.1.20:8787
+本机浏览器调试 (localhost):     http://localhost:8788
+手机首次使用请安装根证书:       server/certs/wenhe-ca.crt
+```
+
+### 2. 手机/电脑打开
+
+| 场景 | 地址 | 说明 |
+|---|---|---|
+| 手机浏览器 / APK | `https://<电脑IP>:8787` | HTTPS 安全上下文，**摄像头可用**；首次需信任本机根证书 |
+| 电脑本机调试 | `http://localhost:8788` | localhost 属于安全上下文，摄像头也可用 |
+| 手机纯 HTTP 兜底 | `http://<电脑IP>:8788` | 能登录、能语音跟练，但浏览器禁止摄像头（可切「语音节奏」） |
+
+**手机首次信任根证书（一次即可）**
+
+1. 手机浏览器打开 `https://<电脑IP>:8787/api/certs/wenhe-ca.crt` 下载 `wenhe-ca.crt`（或在电脑上把 `server/certs/wenhe-ca.crt` 传到手机）
+2. 系统设置 → 安全/隐私 → 加密与凭据 → **安装证书 → CA 证书** → 选择 `wenhe-ca.crt`
+3. 重新打开 `https://<电脑IP>:8787`，输入手机号 → 进入训练
+
+> 电脑 IP 变化时服务会自动重新签发服务器证书（CA 不变，手机无需重装）。
+
+### 3. 开始视频陪练
+
+首页「今日训练」→ 晚间**居家三件套**卡片：
+
+- 点 **「开始视频陪练（三件套 · 摄像头计数）」**：倒计时结束后自动开启摄像头，画面实时送到电脑识别，逐次报数、纠姿、打气，平板支撑按识别到的保持时间计时
+- 点 **「免看屏语音跟练（不用摄像头）」**：保留原来的纯语音节奏模式
+- 没有摄像头 / 想演示：视频陪练页里切到 **「视频文件模拟」**，选一段本地视频并设置起始秒，即可走同一套识别链路
+
+---
+
+## 目录结构
+
+```
+wenhe/
+├─ server/                    # 本机服务端（Python FastAPI，单进程）
+│  ├─ app.py                  # 静态站点 + REST + WebSocket + TTS
+│  ├─ auth.py                 # 手机号唯一 ID + HMAC token
+│  ├─ store.py                # SQLite：users / user_states / coach_sessions / kv
+│  ├─ certs.py                # 本地 CA + 服务器证书自动签发（含局域网 IP SAN）
+│  ├─ tts.py                  # 离线 SAPI 语音合成（wav 缓存）
+│  ├─ coach/                  # 实时动作识别（复用 wenhe-coach 姿态引擎）
+│  │  ├─ pose_engine.py       # MediaPipe Pose Landmarker (BlazePose full, CPU)
+│  │  ├─ features.py          # 33 点 → 视角鲁棒特征 + EMA 平滑
+│  │  ├─ analyzer.py          # 规则状态机：俯卧撑 / 仰卧起坐 / 平板支撑
+│  │  └─ session.py           # 单次 WebSocket 会话：推帧 → 状态/事件
+│  ├─ models/pose_landmarker_full.task
+│  ├─ data/                   # 运行期生成：wenhe.db（已 gitignore）
+│  ├─ certs/                  # 运行期生成：CA 与服务器证书（已 gitignore）
+│  └─ requirements.txt
+├─ src/                       # 前端（React 19 + Vite + Tailwind 4）
+│  ├─ api/server.ts           # 登录 / 状态同步 / WS / TTS 客户端
+│  ├─ components/LoginView.tsx
+│  ├─ components/VideoCoachStage.tsx   # 视频陪练舞台（预览 + 计数 + 纠姿气泡）
+│  ├─ hooks/useVideoCoach.ts  # 摄像头采集 → JPEG → WebSocket → 状态/事件
+│  ├─ components/HomeGuidedWorkoutOverlay.tsx  # 三件套（video / voice 双模式）
+│  └─ …（其余原有训练、日历、姿势模块保持不变）
+├─ android/                   # Capacitor 安卓套壳工程
+├─ scripts/e2e_web.py         # Playwright 端到端测试（登录 → 视频陪练 → 同步）
+├─ docs/ARCHITECTURE.md       # 架构与设计说明
+├─ capacitor.config.ts        # 套壳指向本机服务地址（WENHE_SERVER_URL）
+├─ start-wenhe.bat            # Windows 一键启动服务
+└─ dist/                      # 前端构建产物（由 server 静态托管）
+```
+
+## 常用命令
+
+```bash
+npm install --legacy-peer-deps      # 安装前端依赖
+npm run build                       # 构建 dist/（服务端直接托管，无需重启）
+python -m server                    # 启动本机服务（HTTPS 8787 + HTTP 8788）
+python -m server --no-https         # 只开 HTTP（8787），摄像头不可用
+python -m server --no-tts           # 关闭服务端 TTS
+python -m server --reset-certs      # 重新生成本地 CA 与服务器证书
+```
+
+## 数据与隐私
+
+- 所有数据（训练记录、30 天挑战、语音设置、视频陪练会话记录）只保存在**这台电脑**的 `server/data/wenhe.db` 与浏览器本地缓存里，不上传任何云端。
+- 摄像头画面只在局域网内传到这台电脑做姿态识别，**不落盘、不录像**。
+- 同一台服务器可以给全家每个人用各自手机号登录，数据互不干扰。

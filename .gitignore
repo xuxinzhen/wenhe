@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+# WenHe local server runtime data
+server/data/
+server/certs/
+server/tts_cache/
+server/__pycache__/
+**/__pycache__/
+docs/shots/

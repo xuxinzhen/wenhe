@@ -13,6 +13,7 @@ import {
   Square,
   Sun,
   Timer,
+  Video,
   Volume2,
   X,
 } from 'lucide-react';
@@ -215,7 +216,7 @@ export function TrainView({
     prescription.isWeekend ||
     prescription.parkAllDoneToday;
 
-  const handleLaunchEveningTrio = () => {
+  const handleLaunchEveningTrio = (coachMode: 'voice' | 'video' = 'voice') => {
     voicePackPlayer.stop();
     setQuickPreviewing(false);
     audioCoach.unlock();
@@ -229,6 +230,7 @@ export function TrainView({
         ? undefined
         : nextChallengeDaySpec.day,
       plankIsRestDay: nextChallengeDaySpec.isRestDay,
+      coachMode,
     });
   };
 
@@ -458,7 +460,7 @@ export function TrainView({
         <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-2 text-xs text-[#9AA5B4]">
             <Moon className="w-3.5 h-3.5 text-[#C8F53B] shrink-0" />
-            <span>晚间 · 居家瑜伽垫（真人语音陪练 · 免看屏）</span>
+            <span>晚间 · 居家瑜伽垫（视频陪练 · 语音陪练）</span>
           </div>
           <h2 className="text-xl font-bold text-[#F4F6F8] tracking-tight">
             居家三件套一体跟练
@@ -636,19 +638,32 @@ export function TrainView({
         </div>
       </div>
 
-      {/* Single Dominant Primary CTA */}
-      <button
-        type="button"
-        onClick={handleLaunchEveningTrio}
-        className="w-full min-h-[54px] rounded-2xl bg-[#C8F53B] hover:bg-[#d5ff4d] active:scale-[0.98] text-[#0B0D10] text-sm sm:text-base font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-[#C8F53B]/15"
-      >
-        <Play className="w-5 h-5 fill-current" />
-        <span>
-          {prescription.eveningHome.allCompletedToday
-            ? '再跟练一轮居家三件套'
-            : '开始免看屏语音跟练（三件套一体）'}
-        </span>
-      </button>
+      {/* Primary CTA: video coaching (camera -> home server) + voice-only fallback */}
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={() => handleLaunchEveningTrio('video')}
+          className="w-full min-h-[54px] rounded-2xl bg-[#C8F53B] hover:bg-[#d5ff4d] active:scale-[0.98] text-[#0B0D10] text-sm sm:text-base font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-[#C8F53B]/15"
+        >
+          <Video className="w-5 h-5" />
+          <span>
+            {prescription.eveningHome.allCompletedToday
+              ? '再跟练一轮 · 视频陪练（三件套）'
+              : '开始视频陪练（三件套 · 摄像头计数）'}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleLaunchEveningTrio('voice')}
+          className="w-full min-h-[46px] rounded-2xl bg-[#14181F] hover:bg-[#1B212B] active:scale-[0.98] border border-white/12 text-sm font-semibold text-[#E4EAF1] flex items-center justify-center gap-2 transition-all"
+        >
+          <Headphones className="w-4 h-4 text-[#C8F53B]" />
+          <span>免看屏语音跟练（不用摄像头）</span>
+        </button>
+        <p className="text-[11px] text-[#7C8797] text-center leading-relaxed">
+          视频陪练：手机采集画面 → 家里电脑实时识别动作、计数、纠姿、打气；不用摄像头时走原来的语音节奏。
+        </p>
+      </div>
 
       {/* Secondary Quiet Controls */}
       <div className="flex items-center justify-between gap-2 text-xs">

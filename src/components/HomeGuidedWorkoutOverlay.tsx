@@ -29,6 +29,9 @@ import pushupFullImg from '../assets/images/posture_pushup_full.jpg';
 import wallCrunchFullImg from '../assets/images/posture_wall_crunch_full.jpg';
 import { audioCoach } from '../utils/audioCoach';
 import { voicePackPlayer } from '../utils/voicePackPlayer';
+import { getAuth, ttsUrl, type CoachEvent, type CoachState } from '../api/server';
+import { useVideoCoach, type CoachSource } from '../hooks/useVideoCoach';
+import { VideoCoachStage } from './VideoCoachStage';
 
 export interface HomeGuidedConfig {
   pushupSets: number;
@@ -38,6 +41,11 @@ export interface HomeGuidedConfig {
   plankTargetSec: number;
   plankChallengeDay?: number;
   plankIsRestDay?: boolean;
+  /**
+   * voice = 免看屏语音节奏跟练（原有模式）
+   * video = 视频陪练：摄像头画面实时传到本机服务，由 MediaPipe 识别计数、纠姿、打气
+   */
+  coachMode?: 'voice' | 'video';
 }
 
 export interface HomeGuidedWorkoutResult {
@@ -191,8 +199,36 @@ export function HomeGuidedWorkoutOverlay({
   const [effort, setEffort] = useState<PerceivedEffort>('moderate');
   const [confirmExit, setConfirmExit] = useState(false);
 
+  // ---- 视频陪练（本机服务端实时识别）-------------------------------------
+  const [forceVoiceMode, setForceVoiceMode] = useState(false);
+  const [coachSource, setCoachSource] = useState<CoachSource>('camera');
+  const [coachFile, setCoachFile] = useState<File | null>(null);
+  const [coachFileStart, setCoachFileStart] = useState(0);
+  const videoMode = config.coachMode === 'video' && !forceVoiceMode;
+
   const currentStep = steps[stepIdx] ?? steps[0];
   const nextStep = steps[stepIdx + 1];
+
+  const coachExercise: 'pushup' | 'crunch' | 'plank' =
+    currentStep.exerciseId === 'pushup'
+      ? 'pushup'
+      : currentStep.exerciseId === 'wall-crunch'
+      ? 'crunch'
+      : 'plank';
+  const stepFinishRef = useRef(false);
+  const manualOffsetRef = useRef(0);
+  const coachAudioRef = useRef<HTMLAudioElement | null>(null);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+
+  useEffect(() => {
+    stepFinishRef.current = false;
+    manualOffsetRef.current = 0;
+    if (coachAudioRef.current) {
+      coachAudioRef.current.pause();
+      coachAudioRef.current = null;
+    }
+  }, [stepIdx]);
 
   const voiceOn = settings.voiceEnabled && !muted;
   const sfxOn = settings.soundEffectsEnabled && !muted;
@@ -204,6 +240,123 @@ export function HomeGuidedWorkoutOverlay({
   const breathCycleSec = plankElapsed % 8;
   const isInhale = breathCycleSec < 4;
   const breathBeatIndex = breathCycleSec % 4;
+
+  // ---- 视频陪练：TTS 播报（服务端合成，手机只负责播放）--------------------
+  const playCoachLine = (text: string) => {
+    if (!text || mutedRef.current) return;
+    const delay = voicePackPlayer.isCurrentlySpeaking() ? 950 : 0;
+    window.setTimeout(() => {
+      if (mutedRef.current) return;
+      try {
+        coachAudioRef.current?.pause();
+        const audio = new Audio(ttsUrl(text));
+        audio.volume = 0.95;
+        coachAudioRef.current = audio;
+        void audio.play().catch(() => {});
+      } catch {
+        // ignore playback errors
+      }
+    }, delay);
+  };
+
+  const maybeFinishReps = (count: number) => {
+    if (stepFinishRef.current || currentStep.kind !== 'reps') return;
+    if (count >= currentStep.targetCount) {
+      stepFinishRef.current = true;
+      window.setTimeout(() => {
+        finishRepStep(currentStep.targetCount);
+      }, 900);
+    }
+  };
+
+  const maybeFinishPlank = (hold: number) => {
+    if (stepFinishRef.current || currentStep.kind !== 'plank') return;
+    if (hold >= currentStep.targetCount) {
+      stepFinishRef.current = true;
+      window.setTimeout(() => {
+        finishPlankStep(currentStep.targetCount);
+      }, 600);
+    }
+  };
+
+  const handleCoachState = (st: CoachState) => {
+    if (currentStep.kind === 'reps') {
+      const shown = Math.min(
+        currentStep.targetCount,
+        (st.reps || 0) + manualOffsetRef.current
+      );
+      setCurrentRep(shown);
+      setRepHalfPhase(st.phase === 'down' ? 'down' : 'up');
+      maybeFinishReps(shown);
+    } else if (currentStep.kind === 'plank') {
+      setPlankElapsed(st.hold || 0);
+      maybeFinishPlank(st.hold || 0);
+    }
+  };
+
+  const handleCoachEvent = (ev: CoachEvent, st: CoachState) => {
+    if (ev.kind === 'rep') {
+      const n = ev.rep_total ?? ev.rep ?? st.reps;
+      const target = currentStep.targetCount;
+      const remaining = target - n;
+      const isMilestone = n % 5 === 0 || remaining <= 3 || remaining === 0;
+      audioCoach.playRepBeat('up', isMilestone, sfxOn);
+      if (remaining === 0) {
+        // finish is scheduled by maybeFinishReps
+      } else if (remaining === 3 && target >= 6) {
+        void voicePackPlayer.playCue('last_3_reps', {
+          enabled: voiceOn,
+          packId: activeVoicePackId,
+          interrupt: true,
+        });
+      } else if (remaining === 1) {
+        void voicePackPlayer.playCue('last_1_rep', {
+          enabled: voiceOn,
+          packId: activeVoicePackId,
+          interrupt: true,
+        });
+      } else if (target >= 6 && n === Math.floor(target / 2)) {
+        const halfCue: VoiceCueId =
+          currentStep.exerciseId === 'wall-crunch' ? 'crunch_half' : 'pushup_half';
+        void voicePackPlayer.playCue(halfCue, {
+          enabled: voiceOn,
+          packId: activeVoicePackId,
+          interrupt: true,
+        });
+      } else {
+        void voicePackPlayer.playRep(n, {
+          enabled: voiceOn,
+          packId: activeVoicePackId,
+          interrupt: false,
+        });
+      }
+      return;
+    }
+    if (ev.kind === 'form' || ev.kind === 'praise' || ev.kind === 'milestone') {
+      playCoachLine(ev.speak || ev.text);
+    } else if (ev.kind === 'segment_start') {
+      playCoachLine(ev.speak || ev.text);
+    }
+  };
+
+  const coachActive =
+    videoMode &&
+    phase === 'active' &&
+    !isPaused &&
+    !waitingLeadIn &&
+    (coachSource === 'camera' || Boolean(coachFile));
+
+  const videoCoach = useVideoCoach({
+    active: coachActive,
+    exercise: coachExercise,
+    target: currentStep.targetCount,
+    source: coachSource,
+    file: coachFile,
+    fileStartSec: coachFileStart,
+    token: getAuth()?.token ?? null,
+    onState: handleCoachState,
+    onEvent: handleCoachEvent,
+  });
 
   const clearPendingFinishTimer = () => {
     if (finishDelayTimerRef.current !== null) {
@@ -231,6 +384,10 @@ export function HomeGuidedWorkoutOverlay({
       voicePackPlayer.stop();
       audioCoach.stopBreathAudio();
       audioCoach.cancelSpeech();
+      if (coachAudioRef.current) {
+        coachAudioRef.current.pause();
+        coachAudioRef.current = null;
+      }
       void audioCoach.releaseWakeLock();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -352,6 +509,7 @@ export function HomeGuidedWorkoutOverlay({
   // 2. Active Rep-Based Cadence Engine (Push-ups & Wall Crunches)
   useEffect(() => {
     if (
+      videoMode ||
       phase !== 'active' ||
       isPaused ||
       waitingLeadIn ||
@@ -461,11 +619,12 @@ export function HomeGuidedWorkoutOverlay({
     sfxOn,
     voiceOn,
     activeVoicePackId,
+    videoMode,
   ]);
 
   // 3. Active Plank Countdown + Breathing Soundscape + Expressive Eyes-Free Companion
   useEffect(() => {
-    if (phase !== 'active' || isPaused || currentStep.kind !== 'plank') return;
+    if (videoMode || phase !== 'active' || isPaused || currentStep.kind !== 'plank') return;
 
     const target = currentStep.targetCount;
     const halfSec = Math.floor(target / 2);
@@ -586,6 +745,7 @@ export function HomeGuidedWorkoutOverlay({
     activeVoicePackId,
     breathAudioOn,
     settings.breathSoundStyle,
+    videoMode,
   ]);
 
   // Trigger initial breath swell when Plank step begins
@@ -730,6 +890,20 @@ export function HomeGuidedWorkoutOverlay({
       ? crunchRecords[crunchRecords.length - 1] ?? 0
       : 0;
 
+  const handleManualRepAdd = () => {
+    if (stepFinishRef.current) return;
+    const next = Math.min(currentStep.targetCount, currentRep + 1);
+    manualOffsetRef.current += 1;
+    setCurrentRep(next);
+    audioCoach.playRepBeat('up', next % 5 === 0, sfxOn);
+    void voicePackPlayer.playRep(next, {
+      enabled: voiceOn,
+      packId: activeVoicePackId,
+      interrupt: false,
+    });
+    maybeFinishReps(next);
+  };
+
   const progressRatio =
     currentStep.kind === 'reps'
       ? Math.min(1, currentRep / Math.max(1, currentStep.targetCount))
@@ -768,8 +942,12 @@ export function HomeGuidedWorkoutOverlay({
             晚间居家三件套
           </p>
           <p className="text-xs text-[#8E98A8] tabular-nums">
-            {voiceOn ? '免看屏语音陪练' : '静音跟练'} · 第{' '}
-            {Math.min(stepIdx + 1, steps.length)} / {steps.length} 步
+            {videoMode
+              ? '视频陪练 · 实时识别'
+              : voiceOn
+              ? '免看屏语音陪练'
+              : '静音跟练'}{' '}
+            · 第 {Math.min(stepIdx + 1, steps.length)} / {steps.length} 步
           </p>
         </div>
 
@@ -968,37 +1146,64 @@ export function HomeGuidedWorkoutOverlay({
           </div>
         ) : (
           <>
-            {/* Live Real-Person Posture Reference Card (Phone Beside Yoga Mat) */}
-            <div className="relative rounded-3xl overflow-hidden bg-[#12161D] border border-white/10 aspect-[16/9] shrink-0">
-              <img
-                src={
-                  phase === 'rest' && nextStep
-                    ? nextStep.photo
-                    : currentStep.photo
+            {/* Live Video Coach Stage (video mode, active set) OR posture reference card */}
+            {videoMode && phase === 'active' ? (
+              <VideoCoachStage
+                label={`${currentStep.name} · 第 ${currentStep.setIndex}/${currentStep.totalSets} 组`}
+                kind={currentStep.kind === 'plank' ? 'hold' : 'reps'}
+                target={currentStep.targetCount}
+                source={coachSource}
+                onChangeSource={setCoachSource}
+                file={coachFile}
+                onPickFile={setCoachFile}
+                fileStartSec={coachFileStart}
+                onFileStartSec={setCoachFileStart}
+                status={videoCoach.status}
+                error={videoCoach.error}
+                coachState={videoCoach.state}
+                previewRef={videoCoach.previewRef}
+                fps={videoCoach.fps}
+                poseMs={videoCoach.poseMs}
+                reps={currentRep}
+                holdSec={plankElapsed}
+                onRestart={videoCoach.restart}
+                onUseVoice={() => setForceVoiceMode(true)}
+                onManualAdd={
+                  currentStep.kind === 'reps' ? handleManualRepAdd : undefined
                 }
-                alt={
-                  phase === 'rest' && nextStep
-                    ? nextStep.name
-                    : currentStep.name
-                }
-                className="w-full h-full object-contain bg-[#0D1015]"
-                referrerPolicy="no-referrer"
               />
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 py-3 flex items-end justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs text-[#C8F53B] font-semibold">
-                    {phase === 'rest' && nextStep
-                      ? `下一组准备 · ${nextStep.name}`
-                      : `${currentStep.name} · 第 ${currentStep.setIndex}/${currentStep.totalSets} 组`}
-                  </p>
-                  <p className="text-xs text-[#E4EAF1] truncate mt-0.5">
-                    {phase === 'rest' && nextStep
-                      ? nextStep.cue
-                      : currentStep.cue}
-                  </p>
+            ) : (
+              <div className="relative rounded-3xl overflow-hidden bg-[#12161D] border border-white/10 aspect-[16/9] shrink-0">
+                <img
+                  src={
+                    phase === 'rest' && nextStep
+                      ? nextStep.photo
+                      : currentStep.photo
+                  }
+                  alt={
+                    phase === 'rest' && nextStep
+                      ? nextStep.name
+                      : currentStep.name
+                  }
+                  className="w-full h-full object-contain bg-[#0D1015]"
+                  referrerPolicy="no-referrer"
+                />
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 py-3 flex items-end justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs text-[#C8F53B] font-semibold">
+                      {phase === 'rest' && nextStep
+                        ? `下一组准备 · ${nextStep.name}`
+                        : `${currentStep.name} · 第 ${currentStep.setIndex}/${currentStep.totalSets} 组`}
+                    </p>
+                    <p className="text-xs text-[#E4EAF1] truncate mt-0.5">
+                      {phase === 'rest' && nextStep
+                        ? nextStep.cue
+                        : currentStep.cue}
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Live Companion Voice Caption Strip */}
             {voiceOn && (
@@ -1035,7 +1240,9 @@ export function HomeGuidedWorkoutOverlay({
               {phase === 'prep' && (
                 <div className="space-y-3">
                   <p className="text-sm font-medium text-[#C8F53B]">
-                    把手机放瑜伽垫旁 · 全程听陪练口令即可
+                    {videoMode
+                      ? '手机放垫子头端、镜头沿身体方向 · 倒计时后自动开启视频识别'
+                      : '把手机放瑜伽垫旁 · 全程听陪练口令即可'}
                   </p>
                   <div className="font-timer text-[96px] leading-none font-bold text-[#C8F53B] tabular-nums">
                     {prepRemaining}
@@ -1149,7 +1356,7 @@ export function HomeGuidedWorkoutOverlay({
                 <div className="w-full space-y-4">
                   <div className="font-timer text-[92px] leading-none font-bold text-[#C8F53B] tabular-nums">
                     {formatClock(
-                      Math.max(0, currentStep.targetCount - plankElapsed)
+                      Math.max(0, Math.ceil(currentStep.targetCount - plankElapsed))
                     )}
                   </div>
 

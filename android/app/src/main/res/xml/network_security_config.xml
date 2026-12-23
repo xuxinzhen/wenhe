@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The APK shell talks to the home PC server over the LAN.
+  * user CAs are trusted so the local WenHe CA (server/certs/wenhe-ca.crt),
+    installed once on the phone, is accepted by the WebView for https://<PC>:8787
+  * cleartext is permitted for the optional HTTP fallback (no camera)
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

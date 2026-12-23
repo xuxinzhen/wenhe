@@ -7,10 +7,12 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "build:singlefile": "vite build --config vite.singlefile.config.ts",
-    "android:sync": "vite build && npx cap sync android",
+    "android:sync": "vite build && cap sync android",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "server": "python -m server",
+    "e2e": "python scripts/e2e_web.py"
   },
   "dependencies": {
     "@capacitor/android": "7",
